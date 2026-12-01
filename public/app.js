@@ -309,7 +309,17 @@ function renderWhatsAppOut(){
     ? `Messages from your number (${wa.owner}) are read automatically and answered. The manager sends a reminder at ${wa.reminderTime} (${S.config.timeZone}) on ${wa.reminderDays.length === 7 ? 'every day' : wa.reminderDays.map(d => dayNames[d]).join(', ')}. Text HELP to the hospital number to see the commands.`
     : 'The WhatsApp bot is not set up on the server yet. You can still send this update yourself.';
   $('#wa-send').hidden = !on; $('#wa-phone-wrap').hidden = on;
-  const direct = $('#wa-direct'); direct.hidden = !on; direct.textContent = on ? 'You can also text your leave straight to the hospital WhatsApp number; it is saved here as a draft.' : '';
+  const tg = S.config && S.config.telegram;
+  const tgOn = !!(tg && tg.configured && tg.ownerSet);
+  const apps = [on && 'the hospital WhatsApp number', tgOn && 'your Telegram bot'].filter(Boolean).join(' or ');
+  const direct = $('#wa-direct'); direct.hidden = !apps; direct.textContent = apps ? `You can also send your leave straight to ${apps}; it is saved here as a draft.` : '';
+  const tgPill = $('#tg-status'); tgPill.textContent = tgOn ? 'Connected' : tg && tg.configured ? 'Waiting for you' : 'Not connected'; tgPill.className = 'pill ' + (tgOn ? 'on' : 'off');
+  $('#tg-status-text').textContent = tgOn
+    ? `Your bot answers your messages (account ${tg.owner}) and sends the daily reminder at ${S.config.whatsapp.reminderTime} (${S.config.timeZone}). Tap /help in the bot to see the commands.`
+    : tg && tg.configured
+      ? 'The bot is running but has no owner yet. Send it any message: it replies with your Telegram ID. Put that ID in TELEGRAM_OWNER_ID in the server settings and restart the app.'
+      : 'Make a bot with @BotFather in Telegram, put its token in TELEGRAM_BOT_TOKEN in the server settings, and restart the app.';
+  $('#tg-send').hidden = !tgOn;
   const digits = String((S.profile && S.profile.phone) || '').replace(/\D/g, '');
   $('#wa-open').href = `https://wa.me/${on ? '' : digits}?text=${encodeURIComponent(text)}`;
   $('#wa-open').hidden = on;
@@ -323,6 +333,11 @@ $('#wa-send').addEventListener('click', async () => {
   const b = $('#wa-send'); b.disabled = true; b.textContent = 'Sending…';
   try { await api('POST', '/api/whatsapp/send-update'); toast('Sent to your WhatsApp.'); } catch(e){ if (!e.quiet) toast(e.message); }
   b.disabled = false; b.textContent = 'Send to my WhatsApp now';
+});
+$('#tg-send').addEventListener('click', async () => {
+  const b = $('#tg-send'); b.disabled = true; b.textContent = 'Sending…';
+  try { await api('POST', '/api/telegram/send-update'); toast('Sent to your Telegram.'); } catch(e){ if (!e.quiet) toast(e.message); }
+  b.disabled = false; b.textContent = 'Send this update to my Telegram';
 });
 $('#wa-copy').addEventListener('click', () => {
   const text = $('#wa-preview').textContent;

@@ -23,13 +23,21 @@ create table if not exists ${s}.leaves (
   note         text not null default '',
   status       text not null check (status in ('draft','submitted','approved')),
   certificate  boolean not null default false,
-  source       text not null default 'web' check (source in ('web','whatsapp')),
+  source       text not null default 'web',
   created_at   timestamptz not null default now(),
   submitted_at timestamptz,
   approved_at  timestamptz,
   constraint leaves_dates_ok check (end_date >= start_date)
 );
 create index if not exists leaves_start_idx on ${s}.leaves (start_date);
+-- Which chat app a paper came from. Older installs allowed only web and whatsapp.
+do $$ begin
+  if not exists (select 1 from pg_constraint where conname = 'leaves_source_check'
+                 and conrelid = '${s}.leaves'::regclass and pg_get_constraintdef(oid) like '%telegram%') then
+    alter table ${s}.leaves drop constraint if exists leaves_source_check;
+    alter table ${s}.leaves add constraint leaves_source_check check (source in ('web','whatsapp','telegram'));
+  end if;
+end $$;
 create table if not exists ${s}.settings (
   key        text primary key,
   value      jsonb not null,
@@ -121,7 +129,7 @@ async function createPgStore({ databaseUrl, caCert, log = console }) {
       return rows.map(rowToRec);
     },
     async deleteLeave(id) { const { rowCount } = await pool.query(`delete from ${S}.leaves where id = $1`, [id]); return rowCount > 0; },
-    async lastWhatsAppDraft() { const r = await one(`select * from ${S}.leaves where source = 'whatsapp' and status = 'draft' order by created_at desc limit 1`); return r ? rowToRec(r) : null; },
+    async lastDraftFrom(source) { const r = await one(`select * from ${S}.leaves where source = $1 and status = 'draft' order by created_at desc limit 1`, [source]); return r ? rowToRec(r) : null; },
     async getSetting(key, fallback) { const r = await one(`select value from ${S}.settings where key = $1`, [key]); return r ? r.value : fallback; },
     async setSetting(key, value) {
       await pool.query(`insert into ${S}.settings (key, value, updated_at) values ($1, $2, now())
@@ -175,7 +183,7 @@ async function createFileStore({ file }) {
       if (done.length) await save(); return done;
     },
     async deleteLeave(id) { const n = data.leaves.length; data.leaves = data.leaves.filter(x => x.id !== id); if (n !== data.leaves.length) { await save(); return true; } return false; },
-    async lastWhatsAppDraft() { const r = sorted().filter(x => x.source === 'whatsapp' && x.status === 'draft').sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]; return r ? clone(r) : null; },
+    async lastDraftFrom(source) { const r = sorted().filter(x => x.source === source && x.status === 'draft').sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]; return r ? clone(r) : null; },
     async getSetting(key, fallback) { return key in data.settings ? clone(data.settings[key]) : fallback; },
     async setSetting(key, value) { data.settings[key] = clone(value); await save(); },
     async markSeen(id) { if (data.seen[id]) return false; data.seen[id] = Date.now(); await save(); return true; },

@@ -1,5 +1,5 @@
 'use strict';
-/* Daily WhatsApp reminder from the Manager's Office.
+/* Daily reminder from the Manager's Office, sent to WhatsApp and/or Telegram.
    Runs inside the web service: once a minute it checks whether today's reminder is due.
    The date of the last attempt is stored, so a restart never sends it twice. Run one instance. */
 const Core = require('../public/leave-core.js');
@@ -16,11 +16,14 @@ function reminderText(records, profile, now) {
   return lines.join('\n');
 }
 
-function createScheduler({ store, whatsapp, cfg, now = () => new Date(), log = console }) {
+function createScheduler({ store, whatsapp, telegram, cfg, now = () => new Date(), log = console }) {
   let timer = null, running = false;
+  const channels = [];
+  if (whatsapp && whatsapp.configured) channels.push({ name: 'WhatsApp', send: text => whatsapp.sendReminder(whatsapp.owner, text) });
+  if (telegram && telegram.configured && telegram.ownerSet) channels.push({ name: 'Telegram', send: text => telegram.sendText(telegram.ownerId, text) });
 
   async function tick() {
-    if (running || !whatsapp.configured || !cfg.reminder.enabled) return { sent: false, reason: 'off' };
+    if (running || !channels.length || !cfg.reminder.enabled) return { sent: false, reason: 'off' };
     running = true;
     try {
       const at = now();
@@ -31,9 +34,14 @@ function createScheduler({ store, whatsapp, cfg, now = () => new Date(), log = c
       if ((await store.getSetting('lastReminderDate', '')) === today) return { sent: false, reason: 'already sent' };
       await store.setSetting('lastReminderDate', today); // mark first: a failed send is logged, never repeated in a loop
       const [records, profile] = await Promise.all([store.listLeaves(), getProfile(store)]);
-      await whatsapp.sendReminder(whatsapp.owner, reminderText(records, profile, at));
-      log.info(`[reminder] sent for ${today}`);
-      return { sent: true };
+      const text = reminderText(records, profile, at);
+      const sentTo = [];
+      for (const c of channels) {
+        try { await c.send(text); sentTo.push(c.name); }
+        catch (e) { log.error(`[reminder] could not send to ${c.name}:`, e.message); }
+      }
+      if (sentTo.length) log.info(`[reminder] sent for ${today} to ${sentTo.join(' and ')}`);
+      return { sent: sentTo.length > 0, to: sentTo };
     } catch (e) {
       log.error('[reminder] could not send:', e.message);
       return { sent: false, reason: 'error', error: e.message };

@@ -29,6 +29,10 @@ function loadConfig(env = process.env) {
       reminderTemplate: env.WHATSAPP_REMINDER_TEMPLATE || '',
       reminderTemplateLang: env.WHATSAPP_REMINDER_TEMPLATE_LANG || 'en',
     },
+    telegram: {
+      token: (env.TELEGRAM_BOT_TOKEN || '').trim(),
+      ownerId: digits(env.TELEGRAM_OWNER_ID),
+    },
     claude: {
       enabled: !!env.ANTHROPIC_API_KEY,
       model: env.CLAUDE_MODEL || 'claude-opus-5-5',
@@ -56,6 +60,7 @@ function configProblems(cfg) {
     }
     if (w.owner && w.owner.length < 8) p.push('OWNER_WHATSAPP must be the full number with country code.');
   }
+  if (cfg.telegram.token && !/^\d{5,}:[A-Za-z0-9_-]{30,}$/.test(cfg.telegram.token)) p.push('TELEGRAM_BOT_TOKEN does not look like a token from @BotFather (numbers, a colon, then a long code).');
   return p;
 }
 

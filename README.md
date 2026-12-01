@@ -20,6 +20,24 @@ You text the hospital's WhatsApp Business number in your own words, in English o
 
 The bot saves it as a draft and replies with what is left. Commands: `BALANCE`, `SUBMIT`, `UNDO`, `HELP`. Every day at `REMINDER_TIME`, the Manager's Office sends you a reminder (today's permission, drafts to submit, missing medical certificates). Only `OWNER_WHATSAPP` can use the bot. Messages from any other number are ignored.
 
+## Telegram: everything from one chat
+
+Make a bot with **@BotFather** in Telegram (send `/newbot`). Then, on the Droplet, run:
+
+```bash
+bash /opt/hospital-tower/deploy/telegram-setup.sh
+```
+
+The script checks the token, asks you to press **Start** in your bot, and saves your Telegram ID so only you can use the bot. The app fetches new messages from Telegram itself, so you don't need a webhook. In the chat you can:
+
+- send leave in your own words ("Sick leave today", "Permission tomorrow 9 to 11am", "اجازة عارضة بكرة"), which is saved as a draft
+- `/balance`: what is left, and reminders · `/papers`: your latest papers · `/submit`: submit drafts · `/undo`
+- `/certificate`: mark your sick leave certificate as handed in · `/annual 30`: set your annual leave days
+- `/lab` followed by the report text, or a **photo of the report**, to get an explanation (needs `ANTHROPIC_API_KEY`)
+- receive the Manager's daily reminder at `REMINDER_TIME`
+
+Settings: `TELEGRAM_BOT_TOKEN` and `TELEGRAM_OWNER_ID`. If the owner ID is empty, the bot replies to any message with that sender's ID and does nothing else.
+
 ## Run it on your computer
 
 ```bash
@@ -61,6 +79,7 @@ Keep `instance_count` at 1. The reminder runs inside the web service, and the da
 | `REMINDERS` | `off` turns the daily reminder off |
 | `ANTHROPIC_API_KEY` | Turns on Claude (`claude-opus-5-5`; change with `CLAUDE_MODEL`) |
 | `WHATSAPP_*`, `OWNER_WHATSAPP` | See step 4 |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_OWNER_ID` | Telegram bot (see above) |
 
 ## Notes
 

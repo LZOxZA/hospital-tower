@@ -10,12 +10,15 @@ const { createWhatsApp } = require('./src/whatsapp');
 const { createClaude, claudeErrorReason } = require('./src/claude');
 const { createBot } = require('./src/bot');
 const { createScheduler } = require('./src/scheduler');
+const { createTelegram, createTelegramPoller } = require('./src/telegram');
 
 const COOKIE = 'ht_session';
 const SESSION_DAYS = 30;
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 
-function createApp({ cfg, store, whatsapp, claude, bot, log = console, now = () => new Date() }) {
+const TELEGRAM_OFF = { configured: false, ownerSet: false, ownerMasked: '' };
+
+function createApp({ cfg, store, whatsapp, telegram = TELEGRAM_OFF, claude, bot, log = console, now = () => new Date() }) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1); // App Platform puts one proxy in front of the app
@@ -110,6 +113,7 @@ function createApp({ cfg, store, whatsapp, claude, bot, log = console, now = () 
       config: {
         storage: store.kind,
         whatsapp: { configured: whatsapp.configured, owner: whatsapp.ownerMasked, reminderTime: cfg.reminder.time, reminderDays: cfg.reminder.days, reminderTemplate: !!cfg.whatsapp.reminderTemplate },
+        telegram: { configured: telegram.configured, ownerSet: telegram.ownerSet, owner: telegram.ownerMasked },
         claude: !!claude, timeZone: cfg.timeZone, auth: authOn,
       },
     });
@@ -189,6 +193,16 @@ function createApp({ cfg, store, whatsapp, claude, bot, log = console, now = () 
     }
   }));
 
+  api.post('/telegram/send-update', wrap(async (req, res) => {
+    if (!telegram.configured || !telegram.ownerSet) return res.status(409).json({ error: 'Telegram is not set up on the server yet.' });
+    const [records, profile] = await Promise.all([store.listLeaves(), getProfile(store)]);
+    try { await telegram.sendText(telegram.ownerId, Core.updateText(records, profile, now())); res.json({ ok: true }); }
+    catch (e) {
+      log.error('[telegram] send-update failed:', e.message);
+      res.status(502).json({ error: e.status === 403 ? 'Telegram refused: open your bot and press Start first.' : 'Telegram did not accept the message. Check the server logs.' });
+    }
+  }));
+
   app.use('/api', api);
   app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));
   app.use(express.static(path.join(__dirname, 'public'), { index: 'index.html', maxAge: cfg.production ? '1h' : 0 }));
@@ -217,15 +231,18 @@ async function main() {
   if (problems.length) { problems.forEach(p => console.error('[config] ' + p)); process.exit(1); }
   const store = await createStore(cfg);
   const whatsapp = createWhatsApp(cfg);
+  const telegram = createTelegram(cfg);
   const claude = createClaude(cfg);
   const bot = createBot({ store, claude });
-  const app = createApp({ cfg, store, whatsapp, claude, bot });
-  const scheduler = createScheduler({ store, whatsapp, cfg });
+  const app = createApp({ cfg, store, whatsapp, telegram, claude, bot });
+  const scheduler = createScheduler({ store, whatsapp, telegram, cfg });
+  const poller = createTelegramPoller({ telegram, store, bot });
   const server = app.listen(cfg.port, cfg.host, () => {
-    console.log(`[start] Hospital Tower on ${cfg.host}:${cfg.port} · storage ${store.kind} · WhatsApp ${whatsapp.configured ? 'on' : 'off'} · Claude ${claude ? 'on (' + claude.model + ')' : 'off'} · time zone ${cfg.timeZone}`);
+    console.log(`[start] Hospital Tower on ${cfg.host}:${cfg.port} · storage ${store.kind} · WhatsApp ${whatsapp.configured ? 'on' : 'off'} · Telegram ${telegram.configured ? (telegram.ownerSet ? 'on' : 'on, no owner yet') : 'off'} · Claude ${claude ? 'on (' + claude.model + ')' : 'off'} · time zone ${cfg.timeZone}`);
     scheduler.start();
+    poller.start();
   });
-  const stop = () => { scheduler.stop(); server.close(() => store.close().finally(() => process.exit(0))); setTimeout(() => process.exit(0), 8000).unref(); };
+  const stop = () => { scheduler.stop(); poller.stop(); server.close(() => store.close().finally(() => process.exit(0))); setTimeout(() => process.exit(0), 8000).unref(); };
   process.on('SIGTERM', stop); process.on('SIGINT', stop);
 }
 

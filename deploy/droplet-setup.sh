@@ -113,6 +113,10 @@ WHATSAPP_VERIFY_TOKEN=
 WHATSAPP_PHONE_NUMBER_ID=
 OWNER_WHATSAPP=
 WHATSAPP_REMINDER_TEMPLATE=
+
+# Telegram: run  bash $APP_DIR/deploy/telegram-setup.sh
+TELEGRAM_BOT_TOKEN=
+TELEGRAM_OWNER_ID=
 EOF
   )
   chown root:"$APP_USER" "$ENV_FILE"
@@ -201,6 +205,7 @@ main() {
   echo "Change settings: nano $ENV_FILE   then: systemctl restart $SERVICE"
   echo "See logs:        journalctl -u $SERVICE -f"
   echo "Update the app:  bash $APP_DIR/deploy/update.sh"
+  echo "Connect Telegram: bash $APP_DIR/deploy/telegram-setup.sh"
 }
 
 main "$@"

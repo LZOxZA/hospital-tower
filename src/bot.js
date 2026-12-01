@@ -1,10 +1,11 @@
 'use strict';
-/* The WhatsApp bot: you text your leave or a command, it saves the paper and replies with your balance. */
+/* The chat desk for WhatsApp and Telegram: you write your leave or a command,
+   it saves the paper, answers with your balance, and reads lab reports. */
 const Core = require('../public/leave-core.js');
 const { getProfile } = require('./store');
 
 const HELP = [
-  '*Hospital Tower · WhatsApp desk*',
+  '*Hospital Tower · your desk*',
   'Send your leave in your own words, in English or Arabic:',
   '- Sick leave today and tomorrow',
   '- Permission 3 Dec 9 to 11am',
@@ -12,19 +13,44 @@ const HELP = [
   '- اجازة عارضة بكرة',
   '',
   'Commands:',
-  '- BALANCE: your balances and reminders',
+  '- BALANCE: what is left, and reminders',
+  '- PAPERS: your latest papers',
   '- SUBMIT: submit every draft',
   '- UNDO: remove the last draft you sent here',
+  '- CERTIFICATE: mark your sick leave certificate as handed in',
+  '- ANNUAL DAYS 30: set your annual leave days per year',
+  '- LAB followed by your report: explain lab results (on Telegram you can also send a photo of the report)',
   '- HELP: this message',
+  '(On Telegram, commands also work with a slash: /balance, /papers, /submit …)',
 ].join('\n');
 
-const norm = s => String(s || '').trim().toLowerCase().replace(/[.!؟?]+$/, '');
+/* "/balance@my_bot" (Telegram) and "BALANCE." both become "balance". */
+function norm(s) {
+  let t = String(s || '').trim().toLowerCase();
+  if (t.startsWith('/')) t = t.slice(1).replace(/^(\S+)@\S+/, '$1');
+  return t.replace(/[.!؟?]+$/, '');
+}
+const APP_NAME = { whatsapp: 'WhatsApp', telegram: 'Telegram' };
 const CMD = {
   help: /^(help|\?|start|hi|hello|مساعدة|مرحبا|هلا)$/,
   balance: /^(balance|status|update|report|رصيد|رصيدي|الرصيد|تحديث)$/,
+  papers: /^(papers|my papers|list|history|اوراقي|أوراقي|طلباتي)$/,
   submit: /^(submit|submit all|send|قدم|قدّم|ارسل|أرسل|تقديم)$/,
   undo: /^(undo|cancel|delete last|تراجع|الغاء|إلغاء)$/,
+  certificate: /^(certificate|certificate in|cert|شهادة|التقرير|تقرير)$/,
+  annual: /^(?:annual days|set annual|annual leave days)\s+(\d{1,3}(?:\.5)?)$/,
+  annualSlash: /^\/annual(?:@\S+)?\s+(\d{1,3}(?:\.5)?)$/i,
+  lab: /^(?:lab|تحليل|تحاليل)\s*[:\-]?\s*([\s\S]{20,})$/i,
 };
+
+/* Claude writes lab answers in Markdown; chat apps get *bold* headings and bullet lines. */
+function markdownToChat(md) {
+  return String(md)
+    .replace(/^#{1,4}\s+(.+)$/gm, '*$1*')
+    .replace(/\*\*([^*\n]+)\*\*/g, '*$1*')
+    .replace(/^\s*[*•]\s+/gm, '- ')
+    .trim();
+}
 
 function createBot({ store, claude, now = () => new Date(), log = console }) {
   async function parse(text) {
@@ -36,33 +62,70 @@ function createBot({ store, claude, now = () => new Date(), log = console }) {
     return { parsed: Core.normalizeParsed(Core.parseMessage(text, at), at), by: 'local' };
   }
 
-  /* Returns the reply text for one incoming message from the owner. */
-  async function handle(text) {
+  /* Lab reports: text, or an image { mediaType, data(base64) }. */
+  async function readLab({ text = '', image = null } = {}) {
+    if (!claude) return 'The lab reader needs Claude. Add your Claude API key (ANTHROPIC_API_KEY) to the server settings and restart the app.';
+    try {
+      const r = await claude.readLab({ text: text.slice(0, 30000), image });
+      return markdownToChat(r.text) + (r.truncated ? '\n\n(The explanation was cut short. Send a shorter part of the report.)' : '') +
+        '\n\nFor understanding only. Your doctor decides on treatment.';
+    } catch (e) {
+      log.warn('[bot] lab reading failed:', e.message);
+      return 'I could not read that report right now. Try again in a minute, or send a clearer photo.';
+    }
+  }
+
+  async function papersText() {
+    const recs = (await store.listLeaves()).slice().sort(Core.sortRecs).slice(0, 10);
+    if (!recs.length) return 'No papers yet. Send your first leave, for example "Sick leave today".';
+    return '*Your latest papers*\n' + recs.map(r => `- ${Core.describe(r)} · ${r.status}${r.type === 'sick' && !r.certificate ? ' · certificate not in' : ''}`).join('\n');
+  }
+
+  /* Returns the reply text for one incoming message from the owner. source: 'whatsapp' or 'telegram'. */
+  async function handle(text, { source = 'whatsapp' } = {}) {
     const t = norm(text);
-    if (!t) return 'I can only read text messages. Send HELP to see what I understand.';
+    if (!t) return 'I can read text messages and, on Telegram, photos of lab reports. Send HELP to see what I understand.';
     if (CMD.help.test(t)) return HELP;
     if (CMD.balance.test(t)) {
       const [records, profile] = await Promise.all([store.listLeaves(), getProfile(store)]);
       return Core.updateText(records, profile, now());
     }
+    if (CMD.papers.test(t)) return papersText();
     if (CMD.submit.test(t)) {
       const done = await store.submitAllDrafts();
       if (!done.length) return 'Nothing to submit. Every paper is already submitted.';
       return `Submitted ${done.length} ${done.length === 1 ? 'paper' : 'papers'}:\n` + done.map(r => '- ' + Core.describe(r)).join('\n');
     }
     if (CMD.undo.test(t)) {
-      const last = await store.lastWhatsAppDraft();
-      if (!last) return 'There is no draft from WhatsApp to remove.';
+      const last = await store.lastDraftFrom(source);
+      if (!last) return `There is no draft from ${APP_NAME[source] || 'this chat'} to remove.`;
       await store.deleteLeave(last.id);
       return `Removed: ${Core.describe(last)}.`;
     }
+    if (CMD.certificate.test(t)) {
+      const today = Core.toISO(now());
+      const sick = (await store.listLeaves()).filter(r => r.type === 'sick' && !r.certificate && r.start <= today).sort(Core.sortRecs)[0];
+      if (!sick) return 'Every sick leave already has its certificate handed in.';
+      await store.updateLeave(sick.id, { certificate: true });
+      return `Certificate recorded for: ${Core.describe(sick)}.`;
+    }
+    let m;
+    if ((m = CMD.annual.exec(t) || CMD.annualSlash.exec(String(text).trim()))) {
+      const days = Number(m[1]);
+      if (days > Core.LIMITS.maxAnnual) return `Annual leave can be at most ${Core.LIMITS.maxAnnual} days a year.`;
+      await store.setSetting('profile', Object.assign({}, await getProfile(store), { annualEntitlement: days }));
+      return `Annual leave is now ${Core.fmtNum(days)} days a year.`;
+    }
+    if ((m = CMD.lab.exec(String(text).trim().replace(/^\/lab(@\S+)?/i, 'lab')))) return readLab({ text: m[1] });
+    if (/^(lab|تحليل|تحاليل)$/.test(t)) return 'Send LAB followed by the report text, or on Telegram send a photo of the report.';
+
     const { parsed } = await parse(text);
     if (!parsed || parsed.type === 'unknown') {
       return 'I could not tell which kind of leave that is. Try for example "Sick leave today" or "Permission tomorrow 9 to 11am". Send HELP for more.';
     }
     const check = Core.validateRecord(Object.assign({}, parsed, { status: 'draft' }), now());
     if (!check.ok) return `I could not save that: ${check.error}`;
-    const rec = await store.createLeave(check.value, 'whatsapp');
+    const rec = await store.createLeave(check.value, source);
     const [records, profile] = await Promise.all([store.listLeaves(), getProfile(store)]);
     const b = Core.balances(records, profile, now())[rec.type];
     const left = Math.max(0, b.total - b.used);
@@ -70,11 +133,11 @@ function createBot({ store, claude, now = () => new Date(), log = console }) {
       ? `Permissions left for ${b.period}: ${left} of ${b.total}.`
       : `${Core.TYPES[rec.type]} left for ${b.period}: ${Core.fmtNum(left)} of ${Core.fmtNum(b.total)} days.`;
     const over = b.used > b.total ? `\nThis goes over your ${Core.TYPES[rec.type].toLowerCase()} limit.` : '';
-    const cert = rec.type === 'sick' && !rec.certificate ? '\nRemember to hand in the medical certificate.' : '';
+    const cert = rec.type === 'sick' && !rec.certificate ? '\nRemember to hand in the medical certificate (reply CERTIFICATE when you have).' : '';
     return `Saved as a draft: ${Core.describe(rec)}.\n${balanceLine}${over}${cert}\nReply SUBMIT to submit it, or UNDO to remove it.`;
   }
 
-  return { handle, HELP };
+  return { handle, readLab, HELP };
 }
 
-module.exports = { createBot, HELP };
+module.exports = { createBot, HELP, markdownToChat };
