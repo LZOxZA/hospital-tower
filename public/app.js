@@ -357,6 +357,12 @@ function renderAI(){
     ? `The AI agent, the lab reader and THINK are on (${k.model}). Key ending …${k.ending || '????'}, ${k.source === 'website' ? 'added on this website' : 'from the server settings file'}. Paste a new key below to replace it.`
     : 'Paste your Claude API key to turn on the AI agent in Telegram and WhatsApp, the lab reader, and THINK.';
   $('#ai-remove').hidden = !(k && k.source === 'website');
+  // Until a key is added, show this box first on the 4th floor so it is easy to find; afterwards it moves to the bottom.
+  if (S.config){
+    const card = $('#ai-card-head').closest('.card'), pane = card.closest('.pane'), roster = pane.querySelector('[data-roster="4"]').closest('.card');
+    const target = on ? roster : pane.children[1];
+    if (target !== card && card.nextElementSibling !== target) pane.insertBefore(card, target);
+  }
 }
 async function waitForRestart(){
   for (let i = 0; i < 20; i++){
