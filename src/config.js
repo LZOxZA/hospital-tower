@@ -10,6 +10,8 @@ function loadConfig(env = process.env) {
   const cfg = {
     production,
     port: Number(env.PORT) || 8080,
+    host: env.HOST || '0.0.0.0', // 127.0.0.1 on a Droplet, where Caddy sits in front
+
     timeZone: env.TZ || 'UTC',
     appPassword: env.APP_PASSWORD || '',
     allowNoPassword: env.ALLOW_NO_PASSWORD === '1',

@@ -68,3 +68,15 @@ Keep `instance_count` at 1. The reminder runs inside the web service, and the da
 - WhatsApp webhooks are checked against Meta's `X-Hub-Signature-256` signature. Repeated deliveries are ignored.
 - Claude requests use server-side refusal fallbacks (`fallbacks: "default"`). If Claude can't read a message, the built-in reader is used.
 - The lab reader explains results for understanding only. It does not diagnose or prescribe.
+
+## Put it on a DigitalOcean Droplet (alternative to App Platform)
+
+1. Create a Droplet: Ubuntu 24.04 (LTS) x64, Basic, Regular, 1 GB RAM.
+2. Open it with **Access → Launch Droplet Console** and run:
+   ```bash
+   git clone https://github.com/LZOxZA/hospital-tower.git /opt/hospital-tower
+   bash /opt/hospital-tower/deploy/droplet-setup.sh
+   ```
+3. Answer the four questions (web address, time zone, password, Claude key). The script installs Node.js 22, PostgreSQL, Caddy (automatic HTTPS) and a firewall, and runs the app as the `hospital-tower` service.
+
+Settings live in `/etc/hospital-tower.env`. After you edit them, run `systemctl restart hospital-tower`. To update the app, run `bash /opt/hospital-tower/deploy/update.sh`. To see the logs, run `journalctl -u hospital-tower -f`.

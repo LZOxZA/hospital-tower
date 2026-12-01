@@ -221,8 +221,8 @@ async function main() {
   const bot = createBot({ store, claude });
   const app = createApp({ cfg, store, whatsapp, claude, bot });
   const scheduler = createScheduler({ store, whatsapp, cfg });
-  const server = app.listen(cfg.port, () => {
-    console.log(`[start] Hospital Tower on port ${cfg.port} · storage ${store.kind} · WhatsApp ${whatsapp.configured ? 'on' : 'off'} · Claude ${claude ? 'on (' + claude.model + ')' : 'off'} · time zone ${cfg.timeZone}`);
+  const server = app.listen(cfg.port, cfg.host, () => {
+    console.log(`[start] Hospital Tower on ${cfg.host}:${cfg.port} · storage ${store.kind} · WhatsApp ${whatsapp.configured ? 'on' : 'off'} · Claude ${claude ? 'on (' + claude.model + ')' : 'off'} · time zone ${cfg.timeZone}`);
     scheduler.start();
   });
   const stop = () => { scheduler.stop(); server.close(() => store.close().finally(() => process.exit(0))); setTimeout(() => process.exit(0), 8000).unref(); };
