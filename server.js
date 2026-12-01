@@ -13,6 +13,7 @@ const { createScheduler } = require('./src/scheduler');
 const { createTelegram, createTelegramPoller } = require('./src/telegram');
 const { createAgent } = require('./src/agent');
 const Rem = require('./src/reminders');
+const { appVersion } = require('./src/version');
 
 const COOKIE = 'ht_session';
 const SESSION_DAYS = 30;
@@ -264,12 +265,13 @@ async function main() {
   const telegram = createTelegram(cfg);
   const claude = createClaude(cfg);
   const agent = cfg.claude.agentOff ? null : createAgent({ store, claude, cfg });
-  const bot = createBot({ store, claude, agent });
+  const version = appVersion();
+  const bot = createBot({ store, claude, agent, version });
   const app = createApp({ cfg, store, whatsapp, telegram, claude, bot, agent });
   const scheduler = createScheduler({ store, whatsapp, telegram, cfg });
   const poller = createTelegramPoller({ telegram, store, bot });
   const server = app.listen(cfg.port, cfg.host, () => {
-    console.log(`[start] Hospital Tower on ${cfg.host}:${cfg.port} · storage ${store.kind} · WhatsApp ${whatsapp.configured ? 'on' : 'off'} · Telegram ${telegram.configured ? (telegram.ownerSet ? 'on' : 'on, no owner yet') : 'off'} · Claude ${claude ? 'on (' + claude.model + (agent ? ', AI agent on' : '') + ')' : 'off'} · time zone ${cfg.timeZone}`);
+    console.log(`[start] Hospital Tower ${version} on ${cfg.host}:${cfg.port} · storage ${store.kind} · WhatsApp ${whatsapp.configured ? 'on' : 'off'} · Telegram ${telegram.configured ? (telegram.ownerSet ? 'on' : 'on, no owner yet') : 'off'} · Claude ${claude ? 'on (' + claude.model + (agent ? ', AI agent on' : '') + ')' : 'off'} · time zone ${cfg.timeZone}`);
     scheduler.start();
     poller.start();
   });

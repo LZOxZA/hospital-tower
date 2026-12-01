@@ -60,7 +60,7 @@ function markdownToChat(md) {
     .trim();
 }
 
-function createBot({ store, claude, agent = null, now = () => new Date(), log = console }) {
+function createBot({ store, claude, agent = null, version = '', now = () => new Date(), log = console }) {
   async function parse(text) {
     const at = now();
     if (claude) {
@@ -93,7 +93,7 @@ function createBot({ store, claude, agent = null, now = () => new Date(), log = 
   async function handle(text, { source = 'whatsapp' } = {}) {
     const t = norm(text);
     if (!t) return 'I can read text messages and, on Telegram, photos of lab reports. Send HELP to see what I understand.';
-    if (CMD.help.test(t)) return HELP;
+    if (CMD.help.test(t)) return HELP + (version ? `\n\nVersion ${version}${agent ? ' · AI agent on' : ' · AI agent off (no Claude key)'}` : '');
     if (CMD.balance.test(t)) {
       const [records, profile] = await Promise.all([store.listLeaves(), getProfile(store)]);
       return Core.updateText(records, profile, now());

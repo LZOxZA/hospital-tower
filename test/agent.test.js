@@ -159,3 +159,14 @@ test('repeats: month ends and work days', () => {
   assert.equal(R.localString(R.nextDue(new Date(2026, 11, 4, 9, 0), 'workdays', new Date(2026, 11, 4, 9, 1), [0, 1, 2, 3, 4])), '2026-12-06 09:00');
   assert.equal(R.nextDue(new Date(2026, 11, 4, 9, 0), 'none', new Date()), null);
 });
+
+test('the built-in reader understands relative times and keeps the words after "remind me"', () => {
+  const now = NOW();
+  const p = m => R.parseReminderMessage(m, now);
+  assert.deepEqual(p('remind me to drink water in 5 minutes'), { text: 'Drink water', due: '2026-12-01 10:05', repeat: 'none' });
+  assert.deepEqual(p('ذكرني بعد ساعتين اتصل بأمي'), { text: 'اتصل بأمي', due: '2026-12-01 12:00', repeat: 'none' });
+  assert.deepEqual(p('remind me tomorrow at 10 to call the bank'), { text: 'Call the bank', due: '2026-12-02 10:00', repeat: 'none' });
+  assert.equal(p('remind me at 3 to pick up the kids').due, '2026-12-01 15:00');
+  assert.equal(p('remind me at 05:30 to pray').due, '2026-12-02 05:30');
+  assert.equal(p('good morning'), null);
+});
