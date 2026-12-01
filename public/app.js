@@ -145,10 +145,14 @@ function renderBalances(container, compact){
     const u = el('span', { class:'u' }, `${fmtNum(x.used)} of ${fmtNum(x.total)} used ${t === 'permission' ? 'this month' : 'in ' + x.period}`);
     if (left < 0) u.append(` · ${fmtNum(-left)} over`);
     card.append(el('div', { class:'meter' }, el('i', { style:`width:${pct}%` })), u);
+    if (t === 'annual' && x.note) u.append(` · ${x.note}`);
     if (t === 'annual' && !compact){
-      const inp = el('input', { type:'number', id:'annual-total', min:'0', max:'120', step:'0.5', value: String(x.total), 'aria-label':'Annual leave days per year' });
-      inp.addEventListener('change', () => act(api('PUT', '/api/profile', { annualEntitlement: Number(inp.value) || 0 }), `Annual leave set to ${fmtNum(Number(inp.value) || 0)} days a year.`));
-      card.append(el('label', { class:'check', style:'font-size:13px;color:var(--muted)' }, 'Days per year', inp));
+      const per = el('input', { type:'number', id:'annual-per-year', min:'0', max:'120', step:'0.5', value: String(x.perYear), 'aria-label':'Annual leave days added each year' });
+      per.addEventListener('change', () => act(api('PUT', '/api/profile', { annualEntitlement: Number(per.value) || 0 }), `Every 1 January now adds ${fmtNum(Number(per.value) || 0)} days.`));
+      const leftNow = el('input', { type:'number', id:'annual-left-now', min:'0', max:'500', step:'0.5', placeholder: fmtNum(Math.max(0, left)), 'aria-label':'Annual leave days left today' });
+      leftNow.addEventListener('change', () => { if (leftNow.value === '') return; act(api('PUT', '/api/profile', { annualBalance: { left: Number(leftNow.value) } }), `Saved: ${fmtNum(Number(leftNow.value))} days left today. Unused days carry over.`); });
+      card.append(el('label', { class:'check', style:'font-size:13px;color:var(--muted)' }, 'Added each year', per),
+        el('label', { class:'check', style:'font-size:13px;color:var(--muted)' }, 'Days left today', leftNow));
     }
     container.append(card);
   }

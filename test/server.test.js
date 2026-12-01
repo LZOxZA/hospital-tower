@@ -69,6 +69,10 @@ test('papers can be written, submitted, approved and deleted', async () => {
     assert.equal((await t.call('PATCH', `/api/leaves/${c.data.id}`, { status: 'lost' })).status, 400);
     assert.equal((await t.call('PUT', '/api/profile', { annualEntitlement: 999 })).status, 400);
     assert.equal((await t.call('PUT', '/api/profile', { annualEntitlement: 21 })).data.annualEntitlement, 21);
+    assert.equal((await t.call('PUT', '/api/profile', { annualBalance: { left: -3 } })).status, 400);
+    const p = (await t.call('PUT', '/api/profile', { annualBalance: { left: 17 } })).data;
+    assert.deepEqual(p.annualBalance, { date: '2026-12-01', left: 17 });
+    assert.equal((await t.call('GET', '/api/state')).data.profile.annualBalance.left, 17);
     assert.equal((await t.call('DELETE', `/api/leaves/${c.data.id}`)).status, 200);
     assert.equal((await t.call('DELETE', `/api/leaves/${c.data.id}`)).status, 404);
   } finally { await t.close(); }

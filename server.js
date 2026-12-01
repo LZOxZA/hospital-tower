@@ -144,6 +144,14 @@ function createApp({ cfg, store, whatsapp, telegram = TELEGRAM_OFF, claude, bot,
       if (!(v >= 0 && v <= Core.LIMITS.maxAnnual) || Math.round(v * 2) !== v * 2) return res.status(400).json({ error: `Annual leave must be between 0 and ${Core.LIMITS.maxAnnual} days.` });
       next.annualEntitlement = v;
     }
+    if (req.body.annualBalance !== undefined) {
+      if (req.body.annualBalance === null) delete next.annualBalance;
+      else {
+        const v = Core.validateAnnualBalance(Object.assign({ date: Core.toISO(now()) }, req.body.annualBalance));
+        if (!v.ok) return res.status(400).json({ error: v.error });
+        next.annualBalance = v.value;
+      }
+    }
     if (req.body.phone !== undefined) {
       const p = String(req.body.phone).trim();
       if (p && p.replace(/\D/g, '').length < 8) return res.status(400).json({ error: 'Include the country code in the number.' });

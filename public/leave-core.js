@@ -43,13 +43,43 @@
     const y = String(now.getFullYear()), ym = toISO(now).slice(0, 7);
     const R = records || [];
     const sum = t => R.filter(r => r.type === t && (r.start || '').slice(0, 4) === y).reduce((a, r) => a + (Number(r.days) || 0), 0);
-    const annualTotal = Math.max(0, Number(profile && profile.annualEntitlement != null ? profile.annualEntitlement : LIMITS.defaultAnnual) || 0);
     return {
       sick: { used: sum('sick'), total: LIMITS.sick, period: y },
-      annual: { used: sum('annual'), total: annualTotal, period: y },
+      annual: annualBalance(R, profile, now),
       casual: { used: sum('casual'), total: LIMITS.casual, period: y },
       permission: { used: R.filter(r => r.type === 'permission' && (r.start || '').slice(0, 7) === ym).length, total: LIMITS.permissionsPerMonth, period: monthName(now) },
     };
+  }
+
+  /* Annual leave.
+     profile.annualEntitlement: days added on 1 January each year.
+     profile.annualBalance = { date, left }: on that date, "left" days remained (leave before that date is already counted in it).
+     With annualBalance set, unused days carry over: each new year adds annualEntitlement to what is left.
+     Without it, every year simply starts at annualEntitlement. */
+  function annualBalance(records, profile, now) {
+    const y = now.getFullYear(), Y = String(y);
+    const perYear = Math.max(0, Number(profile && profile.annualEntitlement != null ? profile.annualEntitlement : LIMITS.defaultAnnual) || 0);
+    const annual = (records || []).filter(r => r.type === 'annual');
+    const days = list => list.reduce((a, r) => a + (Number(r.days) || 0), 0);
+    const a = profile && profile.annualBalance;
+    if (!a || !fromISO(a.date) || !(Number(a.left) >= 0) || Number(a.date.slice(0, 4)) > y) {
+      return { used: days(annual.filter(r => (r.start || '').slice(0, 4) === Y)), total: perYear, period: Y, perYear, carryOver: false };
+    }
+    const fromYear = Number(a.date.slice(0, 4));
+    const counted = annual.filter(r => (r.start || '') >= a.date);
+    const usedEarlier = days(counted.filter(r => Number(r.start.slice(0, 4)) < y));
+    const total = Number(a.left) + perYear * (y - fromYear) - usedEarlier;
+    const used = days(counted.filter(r => r.start.slice(0, 4) === Y));
+    const carried = y > fromYear ? total - perYear : null;
+    const note = y === fromYear ? `since ${fmtShort(a.date)}` : `includes ${fmtNum(Math.max(0, carried))} carried over`;
+    return { used, total, period: Y, perYear, carryOver: true, carried, note };
+  }
+
+  function validateAnnualBalance(input) {
+    const left = Number(input && input.left);
+    if (!(left >= 0 && left <= 500) || Math.round(left * 2) !== left * 2) return { ok: false, error: 'Days left must be between 0 and 500, in whole or half days.' };
+    if (!fromISO(input.date)) return { ok: false, error: 'The date is not a real date.' };
+    return { ok: true, value: { date: input.date, left } };
   }
 
   /* ---------- manager reminders ----------
@@ -78,7 +108,9 @@
     const sickLeft = b.sick.total - b.sick.used, casLeft = b.casual.total - b.casual.used, annLeft = b.annual.total - b.annual.used;
     if (sickLeft <= 3) out.push({ sev: sickLeft <= 0 ? 'stop' : 'note', label: 'Sick leave', text: sickLeft <= 0 ? `Your 15 sick leave days for ${now.getFullYear()} are used.` : `Only ${fmtNum(sickLeft)} sick leave ${sickLeft === 1 ? 'day is' : 'days are'} left this year.` });
     if (casLeft <= 1) out.push({ sev: casLeft <= 0 ? 'stop' : 'note', label: 'Casual leave', text: casLeft <= 0 ? `Your 4 casual leave days for ${now.getFullYear()} are used.` : `Only ${fmtNum(casLeft)} casual leave day is left this year.` });
-    if (now.getMonth() >= 10 && annLeft > 0) out.push({ sev: 'note', label: 'Annual leave', text: `You still have ${fmtNum(annLeft)} annual leave days for ${now.getFullYear()}. Plan them before the year ends.` });
+    if (now.getMonth() >= 10 && annLeft > 0) out.push({ sev: 'note', label: 'Annual leave', text: b.annual.carryOver
+      ? `You have ${fmtNum(annLeft)} annual leave days left. They carry over: on 1 January you will have ${fmtNum(annLeft + b.annual.perYear)}.`
+      : `You still have ${fmtNum(annLeft)} annual leave days for ${now.getFullYear()}. Plan them before the year ends.` });
     if (!R.length) out.push({ sev: 'note', label: 'Start', text: 'No papers on record yet. Write your first leave or permission at the Administration desk.', action: 'goAdmin' });
     return out;
   }
@@ -91,7 +123,7 @@
     const R = records || [];
     const b = balances(R, profile, now); const L = [];
     L.push(`*Leave update · ${now.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}*`);
-    const line = (name, x) => `${name}: ${fmtNum(x.used)} of ${fmtNum(x.total)} used, ${fmtNum(Math.max(0, x.total - x.used))} left`;
+    const line = (name, x) => `${name}: ${fmtNum(x.used)} of ${fmtNum(x.total)} used, ${fmtNum(Math.max(0, x.total - x.used))} left${x.note ? ` (${x.note})` : ''}`;
     L.push(line('Sick leave', b.sick), line('Annual leave', b.annual), line('Casual leave', b.casual), line(`Permissions (${monthName(now)})`, b.permission));
     const drafts = R.filter(r => r.status === 'draft').sort(sortRecs);
     if (drafts.length) L.push('', `Not submitted yet: ${drafts.map(r => `${TYPES[r.type]} ${fmtShort(r.start)}`).join(', ')}`);
@@ -193,5 +225,5 @@
   }
 
   return { TYPES, STATUSES, LIMITS, pad, toISO, fromISO, addDays, daysIncl, fmtDate, fmtShort, fmtTime, fmtNum, monthName,
-    balances, reminders, updateText, describe, sortRecs, parseMessage, normalizeParsed, validateRecord };
+    balances, annualBalance, validateAnnualBalance, reminders, updateText, describe, sortRecs, parseMessage, normalizeParsed, validateRecord };
 });

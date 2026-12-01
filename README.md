@@ -32,7 +32,8 @@ The script checks the token, asks you to press **Start** in your bot, and saves 
 
 - send leave in your own words ("Sick leave today", "Permission tomorrow 9 to 11am", "اجازة عارضة بكرة"), which is saved as a draft
 - `/balance`: what is left, and reminders · `/papers`: your latest papers · `/submit`: submit drafts · `/undo`
-- `/certificate`: mark your sick leave certificate as handed in · `/annual 30`: set your annual leave days
+- `/certificate`: mark your sick leave certificate as handed in
+- `/annual 35`: days added to annual leave every 1 January · `/annualleft 17`: days left today. Unused annual leave then carries over: each new year adds 35 to what is left
 - `/lab` followed by the report text, or a **photo of the report**, to get an explanation (needs `ANTHROPIC_API_KEY`)
 - receive the Manager's daily reminder at `REMINDER_TIME`
 

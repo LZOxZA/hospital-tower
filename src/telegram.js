@@ -25,6 +25,7 @@ const COMMANDS = [
   { command: 'submit', description: 'Submit every draft' },
   { command: 'undo', description: 'Remove the last draft you sent here' },
   { command: 'certificate', description: 'Mark your sick leave certificate as handed in' },
+  { command: 'annualleft', description: 'Days of annual leave you have left today, e.g. /annualleft 17' },
   { command: 'lab', description: 'Explain a lab report (or just send a photo of it)' },
   { command: 'help', description: 'What I understand' },
 ];

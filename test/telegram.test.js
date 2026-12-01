@@ -95,7 +95,7 @@ test('certificate and annual days commands', async () => {
   assert.match(t.sent.at(-1).text, /Certificate recorded for: Sick leave 29 Nov 2026/);
   assert.equal((await t.store.listLeaves())[0].certificate, true);
   await t.msg('/annual 21');
-  assert.match(t.sent.at(-1).text, /Annual leave is now 21 days a year/);
+  assert.match(t.sent.at(-1).text, /Every 1 January now adds 21 annual leave days/);
   await t.msg('annual days 200');
   assert.match(t.sent.at(-1).text, /at most 120/);
   await t.msg('annual 3'); // ambiguous: treated as a leave message, never as a setting
@@ -142,4 +142,17 @@ test('the daily reminder goes to Telegram when only Telegram is connected', asyn
   assert.deepEqual(r.to, ['Telegram']);
   assert.equal(String(t.sent[0].chat_id), String(OWNER));
   assert.match(t.sent[0].text, /<b>Manager’s Office · daily reminder<\/b>/);
+});
+
+test('"/annual 35" and "/annualleft 17" set up carry-over from Telegram', async () => {
+  const t = await setup();
+  await t.msg('/annual 35');
+  assert.match(t.sent.at(-1).text, /Every 1 January now adds 35/);
+  await t.msg('/annualleft 17');
+  assert.match(t.sent.at(-1).text, /17 days left from today/);
+  assert.match(t.sent.at(-1).text, /on 1 January 2027 you will have 52/);
+  const p = await t.store.getSetting('profile');
+  assert.deepEqual([p.annualEntitlement, p.annualBalance.left, p.annualBalance.date], [35, 17, '2026-12-01']);
+  await t.msg('Annual leave 20-22 Dec');
+  assert.match(t.sent.at(-1).text, /Annual leave left for 2026: 14 of 17 days/);
 });

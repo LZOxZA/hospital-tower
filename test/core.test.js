@@ -78,3 +78,28 @@ test('all four permissions used is a stop reminder', () => {
   const r = Core.reminders(recs, {}, NOW);
   assert.ok(r.find(x => x.sev === 'stop' && /All 4 permissions/.test(x.text)));
 });
+
+test('annual leave carries over: 17 left now, plus 35 every 1 January', () => {
+  const p = { annualEntitlement: 35, annualBalance: { date: '2026-12-01', left: 17 } };
+  const recs = [
+    { type: 'annual', start: '2026-11-20', days: 5 }, // before the date the 17 was given: already counted in it
+    { type: 'annual', start: '2026-12-20', days: 3 },
+    { type: 'annual', start: '2027-02-01', days: 4 },
+  ];
+  const at = d => Core.balances(recs, p, d).annual;
+  assert.deepEqual([at(NOW).used, at(NOW).total], [3, 17]); // a leave already written for 20 Dec counts now
+  assert.deepEqual([at(new Date(2026, 11, 21)).used, at(new Date(2026, 11, 21)).total], [3, 17]);
+  const jan = at(new Date(2027, 0, 2));
+  assert.deepEqual([jan.used, jan.total, jan.carried], [4, 49, 14]); // 17 + 35 - 3
+  assert.equal(at(new Date(2028, 0, 2)).total, 80); // 17 + 70 - 3 - 4
+  assert.match(Core.updateText([], p, new Date(2027, 0, 2)), /Annual leave: 0 of 52 used, 52 left \(includes 17 carried over\)/);
+  assert.match(Core.reminders([], p, NOW).find(r => r.label === 'Annual leave').text, /on 1 January you will have 52/);
+});
+
+test('without a starting balance, every year starts fresh at the yearly amount', () => {
+  const a = Core.balances([{ type: 'annual', start: '2026-03-01', days: 10 }], { annualEntitlement: 35 }, NOW).annual;
+  assert.deepEqual([a.used, a.total, a.carryOver], [10, 35, false]);
+  assert.equal(Core.validateAnnualBalance({ date: '2026-12-01', left: -1 }).ok, false);
+  assert.equal(Core.validateAnnualBalance({ date: '2026-13-01', left: 3 }).ok, false);
+  assert.equal(Core.validateAnnualBalance({ date: '2026-12-01', left: 17.5 }).ok, true);
+});

@@ -18,7 +18,8 @@ const HELP = [
   '- SUBMIT: submit every draft',
   '- UNDO: remove the last draft you sent here',
   '- CERTIFICATE: mark your sick leave certificate as handed in',
-  '- ANNUAL DAYS 30: set your annual leave days per year',
+  '- ANNUAL DAYS 35: days added to your annual leave every 1 January',
+  '- ANNUAL LEFT 17: how many annual leave days you have left today (unused days then carry over each year)',
   '- LAB followed by your report: explain lab results (on Telegram you can also send a photo of the report)',
   '- HELP: this message',
   '(On Telegram, commands also work with a slash: /balance, /papers, /submit …)',
@@ -40,6 +41,7 @@ const CMD = {
   certificate: /^(certificate|certificate in|cert|شهادة|التقرير|تقرير)$/,
   annual: /^(?:annual days|set annual|annual leave days)\s+(\d{1,3}(?:\.5)?)$/,
   annualSlash: /^\/annual(?:@\S+)?\s+(\d{1,3}(?:\.5)?)$/i,
+  annualLeft: /^(?:annual left|annualleft|annual balance|رصيد سنوي|المتبقي سنوي)\s+(\d{1,3}(?:\.5)?)$/,
   lab: /^(?:lab|تحليل|تحاليل)\s*[:\-]?\s*([\s\S]{20,})$/i,
 };
 
@@ -114,7 +116,15 @@ function createBot({ store, claude, now = () => new Date(), log = console }) {
       const days = Number(m[1]);
       if (days > Core.LIMITS.maxAnnual) return `Annual leave can be at most ${Core.LIMITS.maxAnnual} days a year.`;
       await store.setSetting('profile', Object.assign({}, await getProfile(store), { annualEntitlement: days }));
-      return `Annual leave is now ${Core.fmtNum(days)} days a year.`;
+      return `Every 1 January now adds ${Core.fmtNum(days)} annual leave days.`;
+    }
+    if ((m = CMD.annualLeft.exec(t))) {
+      const v = Core.validateAnnualBalance({ date: Core.toISO(now()), left: Number(m[1]) });
+      if (!v.ok) return v.error;
+      const profile = Object.assign({}, await getProfile(store), { annualBalance: v.value });
+      await store.setSetting('profile', profile);
+      const per = Core.balances([], profile, now()).annual.perYear;
+      return `Annual leave: ${Core.fmtNum(v.value.left)} days left from today. Unused days carry over, and every 1 January adds ${Core.fmtNum(per)}, so on 1 January ${now().getFullYear() + 1} you will have ${Core.fmtNum(v.value.left + per)} if you take none before then.`;
     }
     if ((m = CMD.lab.exec(String(text).trim().replace(/^\/lab(@\S+)?/i, 'lab')))) return readLab({ text: m[1] });
     if (/^(lab|تحليل|تحاليل)$/.test(t)) return 'Send LAB followed by the report text, or on Telegram send a photo of the report.';
