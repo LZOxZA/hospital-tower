@@ -9,8 +9,10 @@ const newId = () => 'r' + Date.now().toString(36) + crypto.randomBytes(4).toStri
 const PROFILE_DEFAULT = { annualEntitlement: 30, phone: '' };
 
 /* ---------------- Postgres ---------------- */
-const SCHEMA = `
-create table if not exists leaves (
+const OWN_SCHEMA = 'hospital_tower';
+
+const schemaSql = s => `
+create table if not exists ${s}.leaves (
   id           text primary key,
   type         text not null check (type in ('sick','annual','casual','permission')),
   start_date   date not null,
@@ -27,17 +29,17 @@ create table if not exists leaves (
   approved_at  timestamptz,
   constraint leaves_dates_ok check (end_date >= start_date)
 );
-create index if not exists leaves_start_idx on leaves (start_date);
-create table if not exists settings (
+create index if not exists leaves_start_idx on ${s}.leaves (start_date);
+create table if not exists ${s}.settings (
   key        text primary key,
   value      jsonb not null,
   updated_at timestamptz not null default now()
 );
-create table if not exists wa_seen (
+create table if not exists ${s}.wa_seen (
   id      text primary key,
   seen_at timestamptz not null default now()
 );
-create index if not exists wa_seen_at_idx on wa_seen (seen_at);
+create index if not exists wa_seen_at_idx on ${s}.wa_seen (seen_at);
 `;
 
 function rowToRec(r) {
@@ -49,30 +51,57 @@ function rowToRec(r) {
   };
 }
 
-async function createPgStore({ databaseUrl, caCert }) {
+/* Where the tables live. PostgreSQL 15+ no longer lets every user create tables in "public"
+   (DigitalOcean dev databases hit this), so fall back to the app's own schema. */
+async function chooseSchema(pool, log) {
+  const info = (await pool.query(`
+    select current_user as usr, current_database() as dbname,
+      coalesce((select has_schema_privilege(oid, 'CREATE') from pg_namespace where nspname = 'public'), false) as public_ok,
+      has_database_privilege(current_database(), 'CREATE') as db_ok,
+      exists (select 1 from pg_namespace where nspname = $1) as own_exists,
+      exists (select 1 from pg_tables where schemaname = 'public' and tablename = 'leaves') as public_has_tables`, [OWN_SCHEMA])).rows[0];
+  // Keep using "public" if the tables are already there, or if the user may create tables there.
+  if (info.public_has_tables || (info.public_ok && !info.own_exists)) return 'public';
+  if (!info.own_exists) {
+    if (!info.db_ok) {
+      throw new Error(`The database user "${info.usr}" is not allowed to create tables in database "${info.dbname}". ` +
+        `Ask for GRANT CREATE ON SCHEMA public TO "${info.usr}" to be run as the database owner, or attach a database where this user owns the database.`);
+    }
+    await pool.query(`create schema if not exists ${OWN_SCHEMA}`);
+    log.info(`[store] "public" is not writable for "${info.usr}"; created schema "${OWN_SCHEMA}" for the app's tables.`);
+  }
+  const ok = (await pool.query(`select has_schema_privilege($1, 'CREATE') as ok`, [OWN_SCHEMA])).rows[0].ok;
+  if (!ok) throw new Error(`The database user "${info.usr}" cannot create tables in schema "${OWN_SCHEMA}".`);
+  return OWN_SCHEMA;
+}
+
+async function createPgStore({ databaseUrl, caCert, log = console }) {
   const { Pool, types } = require('pg');
   types.setTypeParser(1082, v => v); // date -> 'YYYY-MM-DD', never shifted by time zone
   const url = new URL(databaseUrl);
   const wantsSsl = (url.searchParams.get('sslmode') || '') !== '' && url.searchParams.get('sslmode') !== 'disable';
   url.searchParams.delete('sslmode'); // pass TLS settings explicitly so the URL can't override them
   const ssl = caCert ? { ca: caCert, rejectUnauthorized: true } : wantsSsl ? { rejectUnauthorized: false } : false;
-  if (wantsSsl && !caCert) console.warn('[store] DATABASE_CA_CERT is not set: the database connection is encrypted but its certificate is not verified.');
+  if (wantsSsl && !caCert) log.warn('[store] DATABASE_CA_CERT is not set: the database connection is encrypted but its certificate is not verified.');
   const pool = new Pool({ connectionString: url.toString(), ssl, max: 5, idleTimeoutMillis: 30000, connectionTimeoutMillis: 10000 });
-  pool.on('error', e => console.error('[store] idle client error', e.message));
-  await pool.query(SCHEMA);
+  pool.on('error', e => log.error('[store] idle client error', e.message));
+  const schema = await chooseSchema(pool, log);
+  const S = `"${schema}"`; // a fixed name chosen above, never user input
+  await pool.query(schemaSql(S));
   const one = async (sql, params) => (await pool.query(sql, params)).rows[0];
 
   return {
     kind: 'postgres',
+    schema,
     async ping() { await pool.query('select 1'); },
     async listLeaves() {
-      const { rows } = await pool.query('select * from leaves order by start_date desc, created_at desc limit 2000');
+      const { rows } = await pool.query(`select * from ${S}.leaves order by start_date desc, created_at desc limit 2000`);
       return rows.map(rowToRec);
     },
-    async getLeave(id) { const r = await one('select * from leaves where id = $1', [id]); return r ? rowToRec(r) : null; },
+    async getLeave(id) { const r = await one(`select * from ${S}.leaves where id = $1`, [id]); return r ? rowToRec(r) : null; },
     async createLeave(v, source) {
       const now = new Date();
-      const r = await one(`insert into leaves (id, type, start_date, end_date, days, time_from, time_to, note, status, certificate, source, created_at, submitted_at)
+      const r = await one(`insert into ${S}.leaves (id, type, start_date, end_date, days, time_from, time_to, note, status, certificate, source, created_at, submitted_at)
         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) returning *`,
         [newId(), v.type, v.start, v.end, v.days, v.timeFrom || '', v.timeTo || '', v.note || '', v.status, !!v.certificate, source, now, v.status === 'submitted' ? now : null]);
       return rowToRec(r);
@@ -84,24 +113,24 @@ async function createPgStore({ databaseUrl, caCert }) {
         if (patch.status === 'approved') sets.push('approved_at = coalesce(approved_at, now())', 'submitted_at = coalesce(submitted_at, now())'); }
       if (typeof patch.certificate === 'boolean') { params.push(patch.certificate); sets.push(`certificate = $${params.length}`); }
       if (!sets.length) return this.getLeave(id);
-      const r = await one(`update leaves set ${sets.join(', ')} where id = $1 returning *`, params);
+      const r = await one(`update ${S}.leaves set ${sets.join(', ')} where id = $1 returning *`, params);
       return r ? rowToRec(r) : null;
     },
     async submitAllDrafts() {
-      const { rows } = await pool.query(`update leaves set status = 'submitted', submitted_at = now() where status = 'draft' returning *`);
+      const { rows } = await pool.query(`update ${S}.leaves set status = 'submitted', submitted_at = now() where status = 'draft' returning *`);
       return rows.map(rowToRec);
     },
-    async deleteLeave(id) { const { rowCount } = await pool.query('delete from leaves where id = $1', [id]); return rowCount > 0; },
-    async lastWhatsAppDraft() { const r = await one(`select * from leaves where source = 'whatsapp' and status = 'draft' order by created_at desc limit 1`); return r ? rowToRec(r) : null; },
-    async getSetting(key, fallback) { const r = await one('select value from settings where key = $1', [key]); return r ? r.value : fallback; },
+    async deleteLeave(id) { const { rowCount } = await pool.query(`delete from ${S}.leaves where id = $1`, [id]); return rowCount > 0; },
+    async lastWhatsAppDraft() { const r = await one(`select * from ${S}.leaves where source = 'whatsapp' and status = 'draft' order by created_at desc limit 1`); return r ? rowToRec(r) : null; },
+    async getSetting(key, fallback) { const r = await one(`select value from ${S}.settings where key = $1`, [key]); return r ? r.value : fallback; },
     async setSetting(key, value) {
-      await pool.query(`insert into settings (key, value, updated_at) values ($1, $2, now())
+      await pool.query(`insert into ${S}.settings (key, value, updated_at) values ($1, $2, now())
         on conflict (key) do update set value = excluded.value, updated_at = now()`, [key, JSON.stringify(value)]);
     },
     /* Records a WhatsApp message id. Returns false when it was already seen (Meta retries deliveries). */
     async markSeen(id) {
-      const { rowCount } = await pool.query('insert into wa_seen (id) values ($1) on conflict do nothing', [id]);
-      if (Math.random() < 0.05) pool.query(`delete from wa_seen where seen_at < now() - interval '30 days'`).catch(() => {});
+      const { rowCount } = await pool.query(`insert into ${S}.wa_seen (id) values ($1) on conflict do nothing`, [id]);
+      if (Math.random() < 0.05) pool.query(`delete from ${S}.wa_seen where seen_at < now() - interval '30 days'`).catch(() => {});
       return rowCount === 1;
     },
     async close() { await pool.end(); },
