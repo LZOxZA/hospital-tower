@@ -39,6 +39,24 @@ The script checks the token, asks you to press **Start** in your bot, and saves 
 
 Settings: `TELEGRAM_BOT_TOKEN` and `TELEGRAM_OWNER_ID`. If the owner ID is empty, the bot replies to any message with that sender's ID and does nothing else.
 
+## The AI agent and reminders
+
+With `ANTHROPIC_API_KEY` set, every chat message on Telegram or WhatsApp goes to an AI agent (Claude, `claude-opus-5-5`). It runs on your server and uses tools on your database:
+
+| Tool | What it does |
+|---|---|
+| `save_leave` | saves a leave or permission as a draft, or submits it if you ask |
+| `get_status` | balances, drafts, the manager's reminders, upcoming reminders |
+| `list_papers`, `change_paper`, `submit_all_drafts` | look up, submit, approve, record a certificate, delete |
+| `set_annual_leave` | days added each year, days left today |
+| `add_reminder`, `list_reminders`, `change_reminder` | reminders about anything, once or repeating (daily, work days, weekly, monthly, yearly) |
+
+So you can write naturally: *"sick tomorrow, and remind me Thursday morning to hand in the certificate"*, *"remind me to pay rent on the 1st of every month"*, *"what's left of my casual leave?"*, *"cancel the gym reminder"*. Exact commands (`/balance`, `/papers`, `/reminders`, `/submit`, `/undo`) answer at once without the AI. If Claude can't be reached, a built-in reader still handles leave and "remind me …" messages.
+
+Reminders are sent at their time to every connected chat app, and repeating ones move to their next time. The daily manager reminder also lists what is still to come that day. You can see, add and remove reminders on the 4th floor of the website.
+
+The agent remembers the last 8 exchanges for context. `AGENT_EFFORT` (`low`, `medium`, `high`) trades speed for care, and `AGENT=off` turns the agent off. Each message the agent handles is a paid call to the Claude API.
+
 ## Run it on your computer
 
 ```bash
@@ -81,6 +99,7 @@ Keep `instance_count` at 1. The reminder runs inside the web service, and the da
 | `ANTHROPIC_API_KEY` | Turns on Claude (`claude-opus-5-5`; change with `CLAUDE_MODEL`) |
 | `WHATSAPP_*`, `OWNER_WHATSAPP` | See step 4 |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_OWNER_ID` | Telegram bot (see above) |
+| `AGENT_EFFORT`, `AGENT` | The AI agent: `low` / `medium` (default) / `high`; `off` turns it off |
 
 ## Notes
 

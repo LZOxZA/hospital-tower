@@ -99,7 +99,7 @@ function renderHelp(){
 }
 
 /* ------------------------------------------------------------------ Server API */
-const S = { loaded:false, records:[], profile:{ annualEntitlement:30, phone:'' }, config:null, note:'Opening your file…', noteBad:false };
+const S = { loaded:false, records:[], reminders:[], profile:{ annualEntitlement:30, phone:'' }, config:null, note:'Opening your file…', noteBad:false };
 async function api(method, url, body){
   const res = await fetch(url, { method, headers: body ? { 'Content-Type':'application/json' } : {}, body: body ? JSON.stringify(body) : undefined, credentials:'same-origin' });
   let data = null; try { data = await res.json(); } catch(e){}
@@ -110,7 +110,7 @@ async function api(method, url, body){
 async function refresh(){
   try {
     const d = await api('GET', '/api/state');
-    Object.assign(S, { loaded:true, records:d.records, profile:d.profile, config:d.config, noteBad:false,
+    Object.assign(S, { loaded:true, records:d.records, reminders:d.reminders || [], profile:d.profile, config:d.config, noteBad:false,
       note: d.config.storage === 'postgres' ? 'Saved in your hospital database.' : 'Saved in a local file on the server (development mode).' });
     $('#btn-signout').hidden = !d.config.auth;
   } catch(e){ if (!e.quiet){ S.note = 'Your papers could not be loaded: ' + e.message; S.noteBad = true; } }
@@ -349,6 +349,33 @@ $('#wa-copy').addEventListener('click', () => {
   try { navigator.clipboard.writeText(text).then(() => toast('Message copied.'), fallback); } catch(e){ fallback(); }
 });
 
+/* ------------------------------------------------------------------ My reminders */
+function renderMyReminders(){
+  const ul = $('#myrems'); ul.replaceChildren();
+  $('#myrem-count').textContent = S.reminders.length ? `${S.reminders.length} coming up` : '';
+  if (!S.loaded) return;
+  if (!S.reminders.length){ ul.append(el('li', {}, el('span', { class:'sev note', text:'Empty' }), el('p', { text:'No reminders yet. Add one below or tell the bot.' }))); return; }
+  for (const r of S.reminders.slice(0, 20)){
+    const d = new Date(r.dueAt);
+    const when = `${d.toLocaleDateString('en-GB', { weekday:'short', day:'numeric', month:'short' })} · ${r.due.slice(11)}`;
+    const li = el('li', {}, el('span', { class:'sev note', text: when }),
+      el('p', {}, r.text, r.repeat !== 'none' ? el('span', { class:'fine', text: ` · ${({ daily:'every day', workdays:'every work day', weekly:'every week', monthly:'every month', yearly:'every year' })[r.repeat]}` }) : null),
+      el('span', { class:'actions' },
+        el('button', { class:'btn small', type:'button', text:'Done', onclick: () => act(api('PATCH', `/api/reminders/${encodeURIComponent(r.id)}`, { status:'done' }), 'Marked as done.') }),
+        el('button', { class:'btn small', type:'button', text:'Delete', onclick: () => act(api('DELETE', `/api/reminders/${encodeURIComponent(r.id)}`), 'Reminder deleted.') })));
+    ul.append(li);
+  }
+}
+$('#myrem-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const text = $('#myrem-text').value.trim(), due = $('#myrem-due').value;
+  if (!text){ toast('Write what the reminder is about.'); $('#myrem-text').focus(); return; }
+  if (!due){ toast('Choose when.'); $('#myrem-due').focus(); return; }
+  try { await api('POST', '/api/reminders', { text, due: due.replace('T', ' ').slice(0, 16), repeat: $('#myrem-repeat').value }); toast('Reminder added.'); $('#myrem-text').value = ''; $('#myrem-due').value = ''; $('#myrem-repeat').value = 'none'; }
+  catch(x){ if (!x.quiet) toast(x.message); }
+  refresh();
+});
+
 /* ------------------------------------------------------------------ Lab reader */
 const EXAMPLE_REPORT = `EXAMPLE REPORT (not yours)
 URINE CULTURE & SENSITIVITY
@@ -409,7 +436,7 @@ $('#lab-example').addEventListener('click', () => { $('#lab-in').value = EXAMPLE
 function renderAll(){
   renderBalances($('#bal-full'), false); renderBalances($('#bal-mini'), true);
   $('#bal-period').textContent = `${new Date().getFullYear()} · permissions reset monthly`;
-  renderRecords(); renderManager();
+  renderRecords(); renderManager(); renderMyReminders();
   $$('[data-syncnote]').forEach(p => { p.textContent = S.note; p.classList.toggle('bad', !!S.noteBad); });
   const claudeOn = !!(S.config && S.config.claude);
   $('#lab-photo-wrap').hidden = !claudeOn;

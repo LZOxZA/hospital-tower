@@ -36,6 +36,9 @@ function loadConfig(env = process.env) {
     claude: {
       enabled: !!env.ANTHROPIC_API_KEY,
       model: env.CLAUDE_MODEL || 'claude-opus-5-5',
+      // How hard the chat agent thinks: low is quickest, medium is the default, high is most careful.
+      agentEffort: ['low', 'medium', 'high'].includes(env.AGENT_EFFORT) ? env.AGENT_EFFORT : 'medium',
+      agentOff: env.AGENT === 'off',
     },
     reminder: {
       time: /^\d{2}:\d{2}$/.test(env.REMINDER_TIME || '') ? env.REMINDER_TIME : '16:00',

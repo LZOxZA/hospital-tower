@@ -48,7 +48,25 @@ create table if not exists ${s}.wa_seen (
   seen_at timestamptz not null default now()
 );
 create index if not exists wa_seen_at_idx on ${s}.wa_seen (seen_at);
+create table if not exists ${s}.reminders (
+  id           text primary key,
+  text         text not null,
+  due_at       timestamptz not null,
+  repeat       text not null default 'none' check (repeat in ('none','daily','workdays','weekly','monthly','yearly')),
+  status       text not null default 'pending' check (status in ('pending','done','cancelled')),
+  source       text not null default 'web',
+  created_at   timestamptz not null default now(),
+  last_sent_at timestamptz
+);
+create index if not exists reminders_due_idx on ${s}.reminders (status, due_at);
 `;
+
+const { localString } = require('./reminders');
+function rowToReminder(r) {
+  const due = new Date(r.due_at);
+  return { id: r.id, text: r.text, dueAt: due.toISOString(), due: localString(due), repeat: r.repeat, status: r.status, source: r.source,
+    createdAt: r.created_at && new Date(r.created_at).toISOString(), lastSentAt: r.last_sent_at ? new Date(r.last_sent_at).toISOString() : null };
+}
 
 function rowToRec(r) {
   return {
@@ -141,6 +159,38 @@ async function createPgStore({ databaseUrl, caCert, log = console }) {
       if (Math.random() < 0.05) pool.query(`delete from ${S}.wa_seen where seen_at < now() - interval '30 days'`).catch(() => {});
       return rowCount === 1;
     },
+    /* ---- reminders ---- */
+    async createReminder(v, source) {
+      return rowToReminder(await one(`insert into ${S}.reminders (id, text, due_at, repeat, source) values ($1,$2,$3,$4,$5) returning *`,
+        [newId(), v.text, v.dueAt, v.repeat || 'none', source || 'web']));
+    },
+    async listReminders({ includeDone = false } = {}) {
+      const { rows } = await pool.query(`select * from ${S}.reminders ${includeDone ? '' : "where status = 'pending'"} order by (status = 'pending') desc, due_at asc limit 500`);
+      return rows.map(rowToReminder);
+    },
+    async getReminder(id) { const r = await one(`select * from ${S}.reminders where id = $1`, [id]); return r ? rowToReminder(r) : null; },
+    async updateReminder(id, patch) {
+      const sets = [], params = [id];
+      if (patch.status) { params.push(patch.status); sets.push(`status = $${params.length}`); }
+      if (patch.dueAt) { params.push(patch.dueAt); sets.push(`due_at = $${params.length}`); }
+      if (patch.text) { params.push(patch.text); sets.push(`text = $${params.length}`); }
+      if (patch.repeat) { params.push(patch.repeat); sets.push(`repeat = $${params.length}`); }
+      if (!sets.length) return this.getReminder(id);
+      const r = await one(`update ${S}.reminders set ${sets.join(', ')} where id = $1 returning *`, params);
+      return r ? rowToReminder(r) : null;
+    },
+    async deleteReminder(id) { const { rowCount } = await pool.query(`delete from ${S}.reminders where id = $1`, [id]); return rowCount > 0; },
+    async dueReminders(at) {
+      const { rows } = await pool.query(`select * from ${S}.reminders where status = 'pending' and due_at <= $1 order by due_at asc limit 50`, [at]);
+      return rows.map(rowToReminder);
+    },
+    /* After sending: move a repeating reminder to its next time, or mark it done. Only if nobody changed it meanwhile. */
+    async markReminderSent(id, expectedDueAt, nextDueAt) {
+      const r = await one(`update ${S}.reminders set last_sent_at = now(), due_at = coalesce($3, due_at),
+        status = case when $3::timestamptz is null then 'done' else status end
+        where id = $1 and status = 'pending' and due_at = $2 returning *`, [id, new Date(expectedDueAt), nextDueAt]);
+      return r ? rowToReminder(r) : null;
+    },
     async close() { await pool.end(); },
   };
 }
@@ -148,7 +198,7 @@ async function createPgStore({ databaseUrl, caCert, log = console }) {
 /* ---------------- JSON file (development only) ---------------- */
 async function createFileStore({ file }) {
   const abs = path.resolve(file);
-  let data = { leaves: [], settings: {}, seen: {} };
+  let data = { leaves: [], settings: {}, seen: {}, reminders: [] };
   try { data = Object.assign(data, JSON.parse(fs.readFileSync(abs, 'utf8'))); } catch (e) { if (e.code !== 'ENOENT') throw e; }
   let chain = Promise.resolve();
   const save = () => (chain = chain.then(async () => {
@@ -187,6 +237,34 @@ async function createFileStore({ file }) {
     async getSetting(key, fallback) { return key in data.settings ? clone(data.settings[key]) : fallback; },
     async setSetting(key, value) { data.settings[key] = clone(value); await save(); },
     async markSeen(id) { if (data.seen[id]) return false; data.seen[id] = Date.now(); await save(); return true; },
+    /* ---- reminders ---- */
+    async createReminder(v, source) {
+      const due = new Date(v.dueAt);
+      const r = { id: newId(), text: v.text, dueAt: due.toISOString(), due: localString(due), repeat: v.repeat || 'none', status: 'pending', source: source || 'web', createdAt: new Date().toISOString(), lastSentAt: null };
+      data.reminders.push(r); await save(); return clone(r);
+    },
+    async listReminders({ includeDone = false } = {}) {
+      return clone(data.reminders.filter(r => includeDone || r.status === 'pending')
+        .sort((a, b) => (a.status === 'pending' ? 0 : 1) - (b.status === 'pending' ? 0 : 1) || a.dueAt.localeCompare(b.dueAt)));
+    },
+    async getReminder(id) { const r = data.reminders.find(x => x.id === id); return r ? clone(r) : null; },
+    async updateReminder(id, patch) {
+      const r = data.reminders.find(x => x.id === id); if (!r) return null;
+      if (patch.status) r.status = patch.status;
+      if (patch.dueAt) { const d = new Date(patch.dueAt); r.dueAt = d.toISOString(); r.due = localString(d); }
+      if (patch.text) r.text = patch.text;
+      if (patch.repeat) r.repeat = patch.repeat;
+      await save(); return clone(r);
+    },
+    async deleteReminder(id) { const n = data.reminders.length; data.reminders = data.reminders.filter(x => x.id !== id); if (n !== data.reminders.length) { await save(); return true; } return false; },
+    async dueReminders(at) { const t = new Date(at).toISOString(); return clone(data.reminders.filter(r => r.status === 'pending' && r.dueAt <= t).sort((a, b) => a.dueAt.localeCompare(b.dueAt))); },
+    async markReminderSent(id, expectedDueAt, nextDueAt) {
+      const r = data.reminders.find(x => x.id === id);
+      if (!r || r.status !== 'pending' || r.dueAt !== new Date(expectedDueAt).toISOString()) return null;
+      r.lastSentAt = new Date().toISOString();
+      if (nextDueAt) { const d = new Date(nextDueAt); r.dueAt = d.toISOString(); r.due = localString(d); } else r.status = 'done';
+      await save(); return clone(r);
+    },
     async close() { await chain; },
   };
 }

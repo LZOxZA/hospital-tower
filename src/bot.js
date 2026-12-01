@@ -3,10 +3,14 @@
    it saves the paper, answers with your balance, and reads lab reports. */
 const Core = require('../public/leave-core.js');
 const { getProfile } = require('./store');
+const R = require('./reminders');
 
 const HELP = [
   '*Hospital Tower · your desk*',
-  'Send your leave in your own words, in English or Arabic:',
+  'Write to me in your own words, in English or Arabic: your leave, a reminder, or a question.',
+  '- Remind me to call the bank tomorrow at 10',
+  '- Remind me to take my medicine every day at 8pm',
+  '- ذكرني بموعد الأسنان يوم ٥ ديسمبر الساعة ٤',
   '- Sick leave today and tomorrow',
   '- Permission 3 Dec 9 to 11am',
   '- Annual leave 20-24 Dec',
@@ -15,6 +19,7 @@ const HELP = [
   'Commands:',
   '- BALANCE: what is left, and reminders',
   '- PAPERS: your latest papers',
+  '- REMINDERS: your upcoming reminders',
   '- SUBMIT: submit every draft',
   '- UNDO: remove the last draft you sent here',
   '- CERTIFICATE: mark your sick leave certificate as handed in',
@@ -36,6 +41,7 @@ const CMD = {
   help: /^(help|\?|start|hi|hello|مساعدة|مرحبا|هلا)$/,
   balance: /^(balance|status|update|report|رصيد|رصيدي|الرصيد|تحديث)$/,
   papers: /^(papers|my papers|list|history|اوراقي|أوراقي|طلباتي)$/,
+  reminders: /^(reminders|my reminders|تذكيراتي|التذكيرات)$/,
   submit: /^(submit|submit all|send|قدم|قدّم|ارسل|أرسل|تقديم)$/,
   undo: /^(undo|cancel|delete last|تراجع|الغاء|إلغاء)$/,
   certificate: /^(certificate|certificate in|cert|شهادة|التقرير|تقرير)$/,
@@ -54,7 +60,7 @@ function markdownToChat(md) {
     .trim();
 }
 
-function createBot({ store, claude, now = () => new Date(), log = console }) {
+function createBot({ store, claude, agent = null, now = () => new Date(), log = console }) {
   async function parse(text) {
     const at = now();
     if (claude) {
@@ -93,6 +99,10 @@ function createBot({ store, claude, now = () => new Date(), log = console }) {
       return Core.updateText(records, profile, now());
     }
     if (CMD.papers.test(t)) return papersText();
+    if (CMD.reminders.test(t)) {
+      const list = await store.listReminders();
+      return list.length ? '*Your reminders*\n' + list.slice(0, 15).map(r => '- ' + R.describe(r)).join('\n') : 'No reminders yet. Try: "Remind me to call the bank tomorrow at 10".';
+    }
     if (CMD.submit.test(t)) {
       const done = await store.submitAllDrafts();
       if (!done.length) return 'Nothing to submit. Every paper is already submitted.';
@@ -128,6 +138,19 @@ function createBot({ store, claude, now = () => new Date(), log = console }) {
     }
     if ((m = CMD.lab.exec(String(text).trim().replace(/^\/lab(@\S+)?/i, 'lab')))) return readLab({ text: m[1] });
     if (/^(lab|تحليل|تحاليل)$/.test(t)) return 'Send LAB followed by the report text, or on Telegram send a photo of the report.';
+
+    // Everything else goes to the AI agent, which can save papers, set reminders and answer questions.
+    if (agent) {
+      try { return markdownToChat(await agent.answer(text, { source })); }
+      catch (e) { log.warn('[bot] the AI agent could not answer; using the built-in readers.', e.message); }
+    }
+    const rem = R.parseReminderMessage(text, now());
+    if (rem) {
+      const v = R.validateReminder(rem, now());
+      if (!v.ok) return `I could not set that reminder: ${v.error}`;
+      const r = await store.createReminder(v.value, source);
+      return `Reminder set: ${R.describe(r)}.\nSend REMINDERS to see them all.`;
+    }
 
     const { parsed } = await parse(text);
     if (!parsed || parsed.type === 'unknown') {

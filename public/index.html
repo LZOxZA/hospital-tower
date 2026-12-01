@@ -233,6 +233,20 @@
           <ul class="rems" id="rems"></ul>
         </div>
         <div class="card">
+          <div class="cardhead"><h3>My reminders</h3><span class="fine" id="myrem-count"></span></div>
+          <p class="card-sub" id="myrem-sub">Anything you want to be reminded of, sent to your Telegram or WhatsApp at that time. You can also just tell the bot, for example “remind me to call the bank tomorrow at 10”.</p>
+          <ul class="rems" id="myrems"></ul>
+          <form class="row" id="myrem-form" novalidate>
+            <label class="field" for="myrem-text">What<input type="text" id="myrem-text" maxlength="300" placeholder="Call the bank"></label>
+            <label class="field" for="myrem-due">When<input type="datetime-local" id="myrem-due"></label>
+            <label class="field" for="myrem-repeat">Repeat<select id="myrem-repeat">
+              <option value="none">Once</option><option value="daily">Every day</option><option value="workdays">Every work day</option>
+              <option value="weekly">Every week</option><option value="monthly">Every month</option><option value="yearly">Every year</option>
+            </select></label>
+          </form>
+          <div class="actions"><button class="btn primary" type="submit" form="myrem-form">Add reminder</button></div>
+        </div>
+        <div class="card">
           <div class="cardhead"><h3>Papers to submit</h3><button class="btn small primary" id="submit-all" hidden>Submit all</button></div>
           <div class="recs" id="drafts"></div>
         </div>

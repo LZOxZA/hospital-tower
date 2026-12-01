@@ -101,7 +101,7 @@ h2{margin:2px 0 0;font:700 30px/1.02 var(--font-sign);letter-spacing:.01em;text-
 .btn.small{padding:5px 10px;font-size:13px}
 .btn:disabled{opacity:.5;cursor:not-allowed}
 .actions{display:flex;flex-wrap:wrap;gap:8px}
-input[type=text],input[type=tel],input[type=date],input[type=time],input[type=number],select,textarea{width:100%;background:var(--surface-2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-width:0}
+input[type=text],input[type=tel],input[type=date],input[type=datetime-local],input[type=time],input[type=number],select,textarea{width:100%;background:var(--surface-2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-width:0}
 textarea{resize:vertical;line-height:1.45}
 label.field{display:flex;flex-direction:column;gap:4px;font:600 13px/1.2 var(--font-sign);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);min-width:0}
 label.field input,label.field select,label.field textarea{font:400 15px/1.4 var(--font-body);letter-spacing:0;text-transform:none;color:var(--ink)}

@@ -11,6 +11,8 @@ const { createClaude, claudeErrorReason } = require('./src/claude');
 const { createBot } = require('./src/bot');
 const { createScheduler } = require('./src/scheduler');
 const { createTelegram, createTelegramPoller } = require('./src/telegram');
+const { createAgent } = require('./src/agent');
+const Rem = require('./src/reminders');
 
 const COOKIE = 'ht_session';
 const SESSION_DAYS = 30;
@@ -18,7 +20,7 @@ const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 
 const TELEGRAM_OFF = { configured: false, ownerSet: false, ownerMasked: '' };
 
-function createApp({ cfg, store, whatsapp, telegram = TELEGRAM_OFF, claude, bot, log = console, now = () => new Date() }) {
+function createApp({ cfg, store, whatsapp, telegram = TELEGRAM_OFF, claude, bot, agent = null, log = console, now = () => new Date() }) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1); // App Platform puts one proxy in front of the app
@@ -107,14 +109,14 @@ function createApp({ cfg, store, whatsapp, telegram = TELEGRAM_OFF, claude, bot,
   /* ---------- leave papers ---------- */
   const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
   api.get('/state', wrap(async (req, res) => {
-    const [records, profile] = await Promise.all([store.listLeaves(), getProfile(store)]);
+    const [records, profile, reminders] = await Promise.all([store.listLeaves(), getProfile(store), store.listReminders()]);
     res.json({
-      today: Core.toISO(now()), records, profile,
+      today: Core.toISO(now()), records, profile, reminders: reminders.map(r => Object.assign({ label: Rem.describe(r) }, r)),
       config: {
         storage: store.kind,
         whatsapp: { configured: whatsapp.configured, owner: whatsapp.ownerMasked, reminderTime: cfg.reminder.time, reminderDays: cfg.reminder.days, reminderTemplate: !!cfg.whatsapp.reminderTemplate },
         telegram: { configured: telegram.configured, ownerSet: telegram.ownerSet, owner: telegram.ownerMasked },
-        claude: !!claude, timeZone: cfg.timeZone, auth: authOn,
+        claude: !!claude, agent: !!agent, timeZone: cfg.timeZone, auth: authOn,
       },
     });
   }));
@@ -201,6 +203,26 @@ function createApp({ cfg, store, whatsapp, telegram = TELEGRAM_OFF, claude, bot,
     }
   }));
 
+  /* ---------- personal reminders ---------- */
+  api.post('/reminders', wrap(async (req, res) => {
+    const v = Rem.validateReminder(req.body || {}, now());
+    if (!v.ok) return res.status(400).json({ error: v.error });
+    const r = await store.createReminder(v.value, 'web');
+    res.status(201).json(Object.assign({ label: Rem.describe(r) }, r));
+  }));
+  api.patch('/reminders/:id', wrap(async (req, res) => {
+    const id = String(req.params.id); const patch = {};
+    if (req.body.status !== undefined) { if (!['pending', 'done', 'cancelled'].includes(req.body.status)) return res.status(400).json({ error: 'Unknown status.' }); patch.status = req.body.status; }
+    if (req.body.due !== undefined) { const d = Rem.parseLocal(req.body.due); if (!d || d < now()) return res.status(400).json({ error: 'Choose a time in the future.' }); patch.dueAt = d; patch.status = 'pending'; }
+    const r = await store.updateReminder(id, patch);
+    if (!r) return res.status(404).json({ error: 'That reminder was not found.' });
+    res.json(Object.assign({ label: Rem.describe(r) }, r));
+  }));
+  api.delete('/reminders/:id', wrap(async (req, res) => {
+    if (!(await store.deleteReminder(String(req.params.id)))) return res.status(404).json({ error: 'That reminder was not found.' });
+    res.json({ ok: true });
+  }));
+
   api.post('/telegram/send-update', wrap(async (req, res) => {
     if (!telegram.configured || !telegram.ownerSet) return res.status(409).json({ error: 'Telegram is not set up on the server yet.' });
     const [records, profile] = await Promise.all([store.listLeaves(), getProfile(store)]);
@@ -241,12 +263,13 @@ async function main() {
   const whatsapp = createWhatsApp(cfg);
   const telegram = createTelegram(cfg);
   const claude = createClaude(cfg);
-  const bot = createBot({ store, claude });
-  const app = createApp({ cfg, store, whatsapp, telegram, claude, bot });
+  const agent = cfg.claude.agentOff ? null : createAgent({ store, claude, cfg });
+  const bot = createBot({ store, claude, agent });
+  const app = createApp({ cfg, store, whatsapp, telegram, claude, bot, agent });
   const scheduler = createScheduler({ store, whatsapp, telegram, cfg });
   const poller = createTelegramPoller({ telegram, store, bot });
   const server = app.listen(cfg.port, cfg.host, () => {
-    console.log(`[start] Hospital Tower on ${cfg.host}:${cfg.port} · storage ${store.kind} · WhatsApp ${whatsapp.configured ? 'on' : 'off'} · Telegram ${telegram.configured ? (telegram.ownerSet ? 'on' : 'on, no owner yet') : 'off'} · Claude ${claude ? 'on (' + claude.model + ')' : 'off'} · time zone ${cfg.timeZone}`);
+    console.log(`[start] Hospital Tower on ${cfg.host}:${cfg.port} · storage ${store.kind} · WhatsApp ${whatsapp.configured ? 'on' : 'off'} · Telegram ${telegram.configured ? (telegram.ownerSet ? 'on' : 'on, no owner yet') : 'off'} · Claude ${claude ? 'on (' + claude.model + (agent ? ', AI agent on' : '') + ')' : 'off'} · time zone ${cfg.timeZone}`);
     scheduler.start();
     poller.start();
   });

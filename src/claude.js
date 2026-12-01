@@ -81,7 +81,10 @@ ${String(message).slice(0, 2000)}
     return { text: textOf(response), truncated: response.stop_reason === 'max_tokens' };
   }
 
-  return { model, parseLeave, readLab };
+  /* One Messages API call with this app's model and refusal fallback, for the chat agent. */
+  const create = params => anthropic.beta.messages.create({ ...base, ...params });
+
+  return { model, parseLeave, readLab, create, LAB_PROMPT };
 }
 
 /* Map SDK errors to a short reason without leaking request details. */

@@ -103,6 +103,8 @@ TZ=$TZ_IN
 APP_PASSWORD=$PW
 DATABASE_URL=$DATABASE_URL
 ANTHROPIC_API_KEY=$KEY
+# The AI agent that reads your chat messages: low, medium or high effort; AGENT=off turns it off
+AGENT_EFFORT=medium
 REMINDER_TIME=16:00
 REMINDER_DAYS=0,1,2,3,4,5,6
 
