@@ -1,0 +1,164 @@
+'use strict';
+/* Storage for one person's leave papers.
+   Postgres when DATABASE_URL is set (DigitalOcean managed database); a JSON file otherwise (local development). */
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const newId = () => 'r' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex');
+const PROFILE_DEFAULT = { annualEntitlement: 30, phone: '' };
+
+/* ---------------- Postgres ---------------- */
+const SCHEMA = `
+create table if not exists leaves (
+  id           text primary key,
+  type         text not null check (type in ('sick','annual','casual','permission')),
+  start_date   date not null,
+  end_date     date not null,
+  days         numeric(5,1) not null default 0 check (days >= 0),
+  time_from    text not null default '',
+  time_to      text not null default '',
+  note         text not null default '',
+  status       text not null check (status in ('draft','submitted','approved')),
+  certificate  boolean not null default false,
+  source       text not null default 'web' check (source in ('web','whatsapp')),
+  created_at   timestamptz not null default now(),
+  submitted_at timestamptz,
+  approved_at  timestamptz,
+  constraint leaves_dates_ok check (end_date >= start_date)
+);
+create index if not exists leaves_start_idx on leaves (start_date);
+create table if not exists settings (
+  key        text primary key,
+  value      jsonb not null,
+  updated_at timestamptz not null default now()
+);
+create table if not exists wa_seen (
+  id      text primary key,
+  seen_at timestamptz not null default now()
+);
+create index if not exists wa_seen_at_idx on wa_seen (seen_at);
+`;
+
+function rowToRec(r) {
+  return {
+    id: r.id, type: r.type, start: r.start_date, end: r.end_date, days: Number(r.days),
+    timeFrom: r.time_from, timeTo: r.time_to, note: r.note, status: r.status, certificate: r.certificate, source: r.source,
+    createdAt: r.created_at && r.created_at.toISOString(), submittedAt: r.submitted_at && r.submitted_at.toISOString(),
+    approvedAt: r.approved_at && r.approved_at.toISOString(),
+  };
+}
+
+async function createPgStore({ databaseUrl, caCert }) {
+  const { Pool, types } = require('pg');
+  types.setTypeParser(1082, v => v); // date -> 'YYYY-MM-DD', never shifted by time zone
+  const url = new URL(databaseUrl);
+  const wantsSsl = (url.searchParams.get('sslmode') || '') !== '' && url.searchParams.get('sslmode') !== 'disable';
+  url.searchParams.delete('sslmode'); // pass TLS settings explicitly so the URL can't override them
+  const ssl = caCert ? { ca: caCert, rejectUnauthorized: true } : wantsSsl ? { rejectUnauthorized: false } : false;
+  if (wantsSsl && !caCert) console.warn('[store] DATABASE_CA_CERT is not set: the database connection is encrypted but its certificate is not verified.');
+  const pool = new Pool({ connectionString: url.toString(), ssl, max: 5, idleTimeoutMillis: 30000, connectionTimeoutMillis: 10000 });
+  pool.on('error', e => console.error('[store] idle client error', e.message));
+  await pool.query(SCHEMA);
+  const one = async (sql, params) => (await pool.query(sql, params)).rows[0];
+
+  return {
+    kind: 'postgres',
+    async ping() { await pool.query('select 1'); },
+    async listLeaves() {
+      const { rows } = await pool.query('select * from leaves order by start_date desc, created_at desc limit 2000');
+      return rows.map(rowToRec);
+    },
+    async getLeave(id) { const r = await one('select * from leaves where id = $1', [id]); return r ? rowToRec(r) : null; },
+    async createLeave(v, source) {
+      const now = new Date();
+      const r = await one(`insert into leaves (id, type, start_date, end_date, days, time_from, time_to, note, status, certificate, source, created_at, submitted_at)
+        values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) returning *`,
+        [newId(), v.type, v.start, v.end, v.days, v.timeFrom || '', v.timeTo || '', v.note || '', v.status, !!v.certificate, source, now, v.status === 'submitted' ? now : null]);
+      return rowToRec(r);
+    },
+    async updateLeave(id, patch) {
+      const sets = [], params = [id];
+      if (patch.status) { params.push(patch.status); sets.push(`status = $${params.length}`);
+        if (patch.status === 'submitted') sets.push('submitted_at = coalesce(submitted_at, now())');
+        if (patch.status === 'approved') sets.push('approved_at = coalesce(approved_at, now())', 'submitted_at = coalesce(submitted_at, now())'); }
+      if (typeof patch.certificate === 'boolean') { params.push(patch.certificate); sets.push(`certificate = $${params.length}`); }
+      if (!sets.length) return this.getLeave(id);
+      const r = await one(`update leaves set ${sets.join(', ')} where id = $1 returning *`, params);
+      return r ? rowToRec(r) : null;
+    },
+    async submitAllDrafts() {
+      const { rows } = await pool.query(`update leaves set status = 'submitted', submitted_at = now() where status = 'draft' returning *`);
+      return rows.map(rowToRec);
+    },
+    async deleteLeave(id) { const { rowCount } = await pool.query('delete from leaves where id = $1', [id]); return rowCount > 0; },
+    async lastWhatsAppDraft() { const r = await one(`select * from leaves where source = 'whatsapp' and status = 'draft' order by created_at desc limit 1`); return r ? rowToRec(r) : null; },
+    async getSetting(key, fallback) { const r = await one('select value from settings where key = $1', [key]); return r ? r.value : fallback; },
+    async setSetting(key, value) {
+      await pool.query(`insert into settings (key, value, updated_at) values ($1, $2, now())
+        on conflict (key) do update set value = excluded.value, updated_at = now()`, [key, JSON.stringify(value)]);
+    },
+    /* Records a WhatsApp message id. Returns false when it was already seen (Meta retries deliveries). */
+    async markSeen(id) {
+      const { rowCount } = await pool.query('insert into wa_seen (id) values ($1) on conflict do nothing', [id]);
+      if (Math.random() < 0.05) pool.query(`delete from wa_seen where seen_at < now() - interval '30 days'`).catch(() => {});
+      return rowCount === 1;
+    },
+    async close() { await pool.end(); },
+  };
+}
+
+/* ---------------- JSON file (development only) ---------------- */
+async function createFileStore({ file }) {
+  const abs = path.resolve(file);
+  let data = { leaves: [], settings: {}, seen: {} };
+  try { data = Object.assign(data, JSON.parse(fs.readFileSync(abs, 'utf8'))); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+  let chain = Promise.resolve();
+  const save = () => (chain = chain.then(async () => {
+    await fs.promises.mkdir(path.dirname(abs), { recursive: true });
+    const tmp = abs + '.tmp';
+    await fs.promises.writeFile(tmp, JSON.stringify(data, null, 1));
+    await fs.promises.rename(tmp, abs);
+  }));
+  const clone = o => JSON.parse(JSON.stringify(o));
+  const sorted = () => data.leaves.slice().sort((a, b) => b.start.localeCompare(a.start) || b.createdAt.localeCompare(a.createdAt));
+  return {
+    kind: 'file',
+    async ping() {},
+    async listLeaves() { return clone(sorted()); },
+    async getLeave(id) { const r = data.leaves.find(x => x.id === id); return r ? clone(r) : null; },
+    async createLeave(v, source) {
+      const now = new Date().toISOString();
+      const rec = { id: newId(), type: v.type, start: v.start, end: v.end, days: v.days, timeFrom: v.timeFrom || '', timeTo: v.timeTo || '', note: v.note || '',
+        status: v.status, certificate: !!v.certificate, source, createdAt: now, submittedAt: v.status === 'submitted' ? now : null, approvedAt: null };
+      data.leaves.push(rec); await save(); return clone(rec);
+    },
+    async updateLeave(id, patch) {
+      const r = data.leaves.find(x => x.id === id); if (!r) return null;
+      const now = new Date().toISOString();
+      if (patch.status) { r.status = patch.status; if (patch.status !== 'draft') r.submittedAt = r.submittedAt || now; if (patch.status === 'approved') r.approvedAt = r.approvedAt || now; }
+      if (typeof patch.certificate === 'boolean') r.certificate = patch.certificate;
+      await save(); return clone(r);
+    },
+    async submitAllDrafts() {
+      const now = new Date().toISOString(); const done = [];
+      for (const r of data.leaves) if (r.status === 'draft') { r.status = 'submitted'; r.submittedAt = now; done.push(clone(r)); }
+      if (done.length) await save(); return done;
+    },
+    async deleteLeave(id) { const n = data.leaves.length; data.leaves = data.leaves.filter(x => x.id !== id); if (n !== data.leaves.length) { await save(); return true; } return false; },
+    async lastWhatsAppDraft() { const r = sorted().filter(x => x.source === 'whatsapp' && x.status === 'draft').sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]; return r ? clone(r) : null; },
+    async getSetting(key, fallback) { return key in data.settings ? clone(data.settings[key]) : fallback; },
+    async setSetting(key, value) { data.settings[key] = clone(value); await save(); },
+    async markSeen(id) { if (data.seen[id]) return false; data.seen[id] = Date.now(); await save(); return true; },
+    async close() { await chain; },
+  };
+}
+
+async function createStore(cfg) {
+  if (cfg.databaseUrl) return createPgStore({ databaseUrl: cfg.databaseUrl, caCert: cfg.databaseCaCert });
+  return createFileStore({ file: cfg.dataFile });
+}
+
+async function getProfile(store) { return Object.assign({}, PROFILE_DEFAULT, await store.getSetting('profile', {})); }
+
+module.exports = { createStore, createFileStore, getProfile, PROFILE_DEFAULT };

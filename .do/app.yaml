@@ -1,0 +1,57 @@
+# DigitalOcean App Platform spec for Hospital Tower.
+# Pick the region nearest to you, then create the app from this spec
+# (Apps -> Create App -> or: doctl apps create --spec .do/app.yaml).
+# Secret values are NOT stored here: fill them in the app's Settings -> Environment Variables.
+name: hospital-tower
+region: fra            # nyc, sfo, tor, ams, lon, fra, blr, sgp or syd
+services:
+  - name: web
+    github:
+      repo: LZOxZA/hospital-tower
+      branch: main
+      deploy_on_push: true
+    environment_slug: node-js
+    run_command: npm start
+    http_port: 8080
+    instance_count: 1  # keep at 1: the daily reminder runs inside this service
+    instance_size_slug: apps-s-1vcpu-0.5gb
+    health_check:
+      http_path: /healthz
+    envs:
+      - key: NODE_ENV
+        value: production
+      - key: TZ
+        value: UTC     # change to your time zone, e.g. Europe/London; reminders and "today" use it
+      - key: REMINDER_TIME
+        value: "16:00"
+      - key: REMINDER_DAYS
+        value: "0,1,2,3,4,5,6"   # 0 = Sunday ... 6 = Saturday; list your work days
+      - key: DATABASE_URL
+        scope: RUN_TIME
+        value: ${db.DATABASE_URL}
+      - key: DATABASE_CA_CERT
+        scope: RUN_TIME
+        value: ${db.CA_CERT}
+      - key: APP_PASSWORD
+        scope: RUN_TIME
+        type: SECRET
+      - key: ANTHROPIC_API_KEY
+        scope: RUN_TIME
+        type: SECRET
+      - key: WHATSAPP_TOKEN
+        scope: RUN_TIME
+        type: SECRET
+      - key: WHATSAPP_APP_SECRET
+        scope: RUN_TIME
+        type: SECRET
+      - key: WHATSAPP_VERIFY_TOKEN
+        scope: RUN_TIME
+        type: SECRET
+      - key: WHATSAPP_PHONE_NUMBER_ID
+        scope: RUN_TIME
+      - key: OWNER_WHATSAPP
+        scope: RUN_TIME
+databases:
+  - name: db
+    engine: PG
+    production: false   # a small dev database; switch to a managed cluster for more capacity and backups

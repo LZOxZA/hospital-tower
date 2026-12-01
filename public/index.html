@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Hospital Tower</title>
+<meta name="description" content="A 3D five-floor hospital with a leave office, manager reminders and a WhatsApp desk.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">H</div>
+      <div>
+        <h1>Hospital Tower</h1>
+        <p>5 floors · 85 people · 50 workers · a coffee machine in the corner of every floor</p>
+      </div>
+    </div>
+    <nav class="lift" aria-label="Choose a floor">
+      <span class="lift-label">Lift</span>
+      <button class="lift-btn all" data-go="all" aria-pressed="true">All</button>
+      <button class="lift-btn" data-go="0" style="--c:var(--f0)" aria-pressed="false" aria-label="Ground floor">G</button>
+      <button class="lift-btn" data-go="1" style="--c:var(--f1)" aria-pressed="false" aria-label="1st floor">1</button>
+      <button class="lift-btn" data-go="2" style="--c:var(--f2)" aria-pressed="false" aria-label="2nd floor">2</button>
+      <button class="lift-btn" data-go="3" style="--c:var(--f3)" aria-pressed="false" aria-label="3rd floor">3</button>
+      <button class="lift-btn" data-go="4" style="--c:var(--f4)" aria-pressed="false" aria-label="4th floor">4</button>
+      <button class="chipbtn" id="btn-signout" type="button" hidden>Sign out</button>
+    </nav>
+  </header>
+
+  <main class="layout">
+    <section class="stage" aria-label="3D model of the hospital">
+      <div id="scene"></div>
+      <div class="stage-ind" id="stage-ind"><b id="ind-key">H</b><span id="ind-text">Whole building<small>Pick a floor with the lift buttons</small></span></div>
+      <div class="stage-tools">
+        <button class="chipbtn" id="btn-pause" aria-pressed="false">Pause people</button>
+        <button class="chipbtn" id="btn-reset">Reset view</button>
+      </div>
+      <div class="stage-hint" aria-hidden="true"><span>Drag to turn</span><span>Scroll or pinch to zoom</span><span>Tap a person to see their role</span></div>
+      <div class="tip" id="tip" hidden></div>
+    </section>
+
+    <section class="desk" id="desk">
+
+      <!-- ALL -->
+      <div class="pane" data-floor="all" data-pane="all">
+        <header class="pane-head">
+          <div class="badge">H</div>
+          <div><p class="eyebrow">Building directory</p><h2>Hospital Tower</h2><p class="duty">Tap a floor to ride the lift there.</p></div>
+          <dl class="counts"><div><dt>People</dt><dd>85</dd></div><div><dt>Workers</dt><dd>50</dd></div></dl>
+        </header>
+        <div class="dir" id="dir"></div>
+        <div class="card">
+          <div class="cardhead"><h3>My leave this year</h3><button class="btn small" data-go="3">Open the leave office</button></div>
+          <div class="bal-grid" id="bal-mini"></div>
+          <p class="syncnote" data-syncnote></p>
+        </div>
+      </div>
+
+      <!-- GROUND -->
+      <div class="pane" data-floor="0" data-pane="0" hidden>
+        <header class="pane-head">
+          <div class="badge">G</div>
+          <div><p class="eyebrow">Ground floor</p><h2>Emergency &amp; Reception</h2><p class="duty">Helping visitors and emergency cases</p></div>
+          <dl class="counts"><div><dt>People</dt><dd>18</dd></div><div><dt>Workers</dt><dd>10</dd></div></dl>
+        </header>
+        <div class="card">
+          <h3>Visitor help desk</h3>
+          <label class="field" for="help-q">What do you need?
+            <select id="help-q">
+              <option value="emergency">I have an emergency</option>
+              <option value="sample">Give a blood or urine sample</option>
+              <option value="results">Understand my lab results</option>
+              <option value="leave">Sick leave, annual leave or a permission</option>
+              <option value="manager">Submit papers or see the manager</option>
+              <option value="break">Somewhere to rest on my break</option>
+              <option value="coffee">Coffee</option>
+            </select>
+          </label>
+          <div class="help-answer" id="help-a"></div>
+        </div>
+        <div class="card">
+          <h3>Emergency triage scale</h3>
+          <p class="card-sub">Triage nurses sort every emergency case into one of five levels. Lower levels are seen first.</p>
+          <ul class="triage">
+            <li><span class="lv" style="background:#2B6CB0;color:#fff">1</span><span><b>Resuscitation</b> · cardiac arrest, major trauma</span><span class="t">now</span></li>
+            <li><span class="lv" style="background:#C53030;color:#fff">2</span><span><b>Emergent</b> · chest pain, stroke signs</span><span class="t">≤15 min</span></li>
+            <li><span class="lv" style="background:#D69E2E;color:#1d1400">3</span><span><b>Urgent</b> · moderate breathing trouble, high fever</span><span class="t">≤30 min</span></li>
+            <li><span class="lv" style="background:#2F855A;color:#fff">4</span><span><b>Less urgent</b> · sprain, earache</span><span class="t">≤60 min</span></li>
+            <li><span class="lv" style="background:var(--surface-2);border-color:var(--line)">5</span><span><b>Non-urgent</b> · prescription refill, minor cut</span><span class="t">≤120 min</span></li>
+          </ul>
+        </div>
+        <div class="card"><h3>On duty</h3><ul class="roster" data-roster="0"></ul></div>
+      </div>
+
+      <!-- LAB -->
+      <div class="pane" data-floor="1" data-pane="1" hidden>
+        <header class="pane-head">
+          <div class="badge">1</div>
+          <div><p class="eyebrow">1st floor</p><h2>Laboratory</h2><p class="duty">Reading lab results, microbiology first</p></div>
+          <dl class="counts"><div><dt>People</dt><dd>16</dd></div><div><dt>Workers</dt><dd>10</dd></div></dl>
+        </header>
+        <div class="card">
+          <div class="cardhead"><h3>Lab result reader</h3><button class="btn small" id="lab-example">Load an example report</button></div>
+          <p class="card-sub">Paste a report or add a photo of it. Claude explains each result in plain words and reads any culture and sensitivity in detail.</p>
+          <label class="field" for="lab-in">Report text
+            <textarea id="lab-in" rows="6" placeholder="Paste your lab report here"></textarea>
+          </label>
+          <label class="field" for="lab-photo" id="lab-photo-wrap" hidden>Or a photo of the report
+            <input type="file" id="lab-photo" accept="image/jpeg,image/png,image/webp">
+          </label>
+          <div class="actions">
+            <button class="btn primary" id="lab-go">Read my results</button>
+            <button class="btn" id="lab-stop" hidden>Stop</button>
+          </div>
+          <div class="reader-out empty" id="lab-out" aria-live="polite">The explanation appears here.</div>
+          <p class="fine">For understanding only. It does not replace your doctor, and treatment decisions belong to them.</p>
+        </div>
+        <div class="card">
+          <h3>Reading a culture &amp; sensitivity</h3>
+          <dl class="ref">
+            <dt>S</dt><dd>Sensitive. The antibiotic is expected to work at a normal dose.</dd>
+            <dt>I</dt><dd>Susceptible at increased exposure. It can work at a higher dose or where the drug concentrates.</dd>
+            <dt>R</dt><dd>Resistant. The antibiotic is unlikely to work.</dd>
+            <dt>CFU/mL</dt><dd>Colony-forming units. In a midstream urine, 10⁵ (100,000) or more of one organism is usually significant.</dd>
+            <dt>Mixed</dt><dd>Mixed growth of 3 or more organisms often means the sample was contaminated.</dd>
+            <dt>Gram</dt><dd>Gram-positive organisms stain purple, Gram-negative stain pink. It narrows the likely organisms before culture finishes.</dd>
+            <dt>MIC</dt><dd>Lowest concentration that stops growth. It is compared with that drug's own breakpoint, so MICs of different drugs are not compared with each other.</dd>
+          </dl>
+          <div class="tubes" aria-label="Blood tube cap colours">
+            <span><i style="background:#7b3fb0"></i>Purple · EDTA, blood count</span>
+            <span><i style="background:#d6a21e"></i>Gold · serum, chemistry</span>
+            <span><i style="background:#5aa6e0"></i>Light blue · citrate, clotting</span>
+            <span><i style="background:#2e8b57"></i>Green · heparin</span>
+            <span><i style="background:#9aa1a6"></i>Grey · glucose</span>
+          </div>
+        </div>
+        <div class="card"><h3>On duty</h3><ul class="roster" data-roster="1"></ul></div>
+      </div>
+
+      <!-- LOUNGE -->
+      <div class="pane" data-floor="2" data-pane="2" hidden>
+        <header class="pane-head">
+          <div class="badge">2</div>
+          <div><p class="eyebrow">2nd floor</p><h2>Staff Games Lounge</h2><p class="duty">Workers come here to play when they stop work</p></div>
+          <dl class="counts"><div><dt>People</dt><dd>19</dd></div><div><dt>Workers</dt><dd>10</dd></div></dl>
+        </header>
+        <div class="card">
+          <div class="cardhead"><h3>Colony Clear</h3><span class="fine">Break-time game</span></div>
+          <p class="card-sub">Colonies are growing on a blood agar plate. Tap each one before the plate is overgrown. Small colonies score more.</p>
+          <div class="scorebar"><span>Score <b id="g-score">0</b></span><span>Time <b id="g-time">30.0</b></span><span>Best <b id="g-best">0</b></span></div>
+          <div class="game">
+            <canvas id="g-canvas" aria-label="Agar plate game"></canvas>
+            <div class="game-over" id="g-over"><strong id="g-title">Ready for your break?</strong><span class="card-sub" id="g-sub">30 seconds. Keep the plate clear.</span><button class="btn primary" id="g-start">Start game</button></div>
+          </div>
+        </div>
+        <div class="card"><h3>On break now</h3><ul class="roster" data-roster="2"></ul></div>
+      </div>
+
+      <!-- ADMIN -->
+      <div class="pane" data-floor="3" data-pane="3" hidden>
+        <header class="pane-head">
+          <div class="badge">3</div>
+          <div><p class="eyebrow">3rd floor</p><h2>Administration</h2><p class="duty">Paperwork for sick leave, annual leave, casual leave and permissions</p></div>
+          <dl class="counts"><div><dt>People</dt><dd>15</dd></div><div><dt>Workers</dt><dd>10</dd></div></dl>
+        </header>
+        <div class="card">
+          <div class="cardhead"><h3>My balance</h3><span class="fine" id="bal-period"></span></div>
+          <div class="bal-grid" id="bal-full"></div>
+          <p class="syncnote" data-syncnote></p>
+        </div>
+        <form class="card" id="lv-form" novalidate>
+          <h3>Write a request</h3>
+          <div class="seg" role="radiogroup" aria-label="Type">
+            <label><input type="radio" name="lv-type" value="sick" checked><span>Sick</span></label>
+            <label><input type="radio" name="lv-type" value="annual"><span>Annual</span></label>
+            <label><input type="radio" name="lv-type" value="casual"><span>Casual</span></label>
+            <label><input type="radio" name="lv-type" value="permission"><span>Permission</span></label>
+          </div>
+          <div class="row">
+            <label class="field" for="lv-start"><span id="lv-start-label">From</span><input type="date" id="lv-start"></label>
+            <label class="field" for="lv-end" id="lv-end-wrap">To<input type="date" id="lv-end"></label>
+            <label class="field" for="lv-days" id="lv-days-wrap">Days<input type="number" id="lv-days" min="0.5" step="0.5"></label>
+          </div>
+          <div class="row" id="lv-time-row" hidden>
+            <label class="field" for="lv-from">Leave at<input type="time" id="lv-from"></label>
+            <label class="field" for="lv-to">Back at<input type="time" id="lv-to"></label>
+          </div>
+          <label class="field" for="lv-note">Reason or note<input type="text" id="lv-note" maxlength="160" placeholder="Optional"></label>
+          <label class="check" id="lv-cert-wrap"><input type="checkbox" id="lv-cert"> Medical certificate handed in</label>
+          <p class="warnline" id="lv-warn" hidden></p>
+          <div class="actions">
+            <button class="btn" type="submit" name="draft">Save as draft</button>
+            <button class="btn primary" type="submit" name="submit">Save and submit</button>
+          </div>
+        </form>
+        <div class="card">
+          <h3>Paste a WhatsApp message</h3>
+          <p class="card-sub">Copy what you wrote on WhatsApp, in English or Arabic, for example “Sick leave today and tomorrow” or “Permission 3 Dec 9 to 11am”.</p>
+          <p class="fine" id="wa-direct" hidden></p>
+          <label class="field" for="wa-in">Message<textarea id="wa-in" rows="3" placeholder="Paste your message"></textarea></label>
+          <div class="actions"><button class="btn primary" id="wa-read">Read message</button></div>
+          <div id="wa-result" hidden>
+            <dl class="parsed" id="wa-parsed"></dl>
+            <p class="fine" id="wa-how"></p>
+            <div class="actions" style="margin-top:8px">
+              <button class="btn" id="wa-draft">Add as draft</button>
+              <button class="btn primary" id="wa-submit">Add and submit</button>
+              <button class="btn" id="wa-edit">Edit in the form</button>
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="cardhead"><h3>My papers</h3><span class="fine" id="rec-count"></span></div>
+          <div class="recs" id="recs"></div>
+        </div>
+        <div class="card"><h3>On duty</h3><ul class="roster" data-roster="3"></ul></div>
+      </div>
+
+      <!-- MANAGER -->
+      <div class="pane" data-floor="4" data-pane="4" hidden>
+        <header class="pane-head">
+          <div class="badge">4</div>
+          <div><p class="eyebrow">4th floor</p><h2>Manager’s Office</h2><p class="duty">Reminds you to write your permissions and submits your papers</p></div>
+          <dl class="counts"><div><dt>People</dt><dd>17</dd></div><div><dt>Workers</dt><dd>10</dd></div></dl>
+        </header>
+        <div class="card">
+          <div class="cardhead"><h3>Reminders</h3><span class="fine" id="rem-date"></span></div>
+          <ul class="rems" id="rems"></ul>
+        </div>
+        <div class="card">
+          <div class="cardhead"><h3>Papers to submit</h3><button class="btn small primary" id="submit-all" hidden>Submit all</button></div>
+          <div class="recs" id="drafts"></div>
+        </div>
+        <div class="card">
+          <div class="cardhead"><h3>WhatsApp updates</h3><span class="pill" id="wa-status"></span></div>
+          <p class="card-sub" id="wa-status-text"></p>
+          <label class="field" for="wa-phone" id="wa-phone-wrap">Your WhatsApp number, with country code
+            <input type="tel" id="wa-phone" inputmode="tel" autocomplete="tel" placeholder="Country code and number">
+          </label>
+          <pre class="bubble" id="wa-preview"></pre>
+          <div class="actions">
+            <button class="btn primary" id="wa-send" type="button" hidden>Send to my WhatsApp now</button>
+            <a class="btn" id="wa-open" href="https://wa.me/" target="_blank" rel="noopener">Open in WhatsApp</a>
+            <button class="btn" id="wa-copy" type="button">Copy message</button>
+          </div>
+          <p class="fine" id="wa-fine">WhatsApp opens with your update already typed. Press send to deliver it. If WhatsApp does not open, copy the message instead.</p>
+        </div>
+        <div class="card"><h3>On duty</h3><ul class="roster" data-roster="4"></ul></div>
+      </div>
+    </section>
+  </main>
+</div>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<div class="login" id="login" hidden>
+  <form class="card login-card" id="login-form" novalidate>
+    <div class="brand"><div class="brand-mark" aria-hidden="true">H</div><div><h1>Hospital Tower</h1><p>Sign in to open your papers</p></div></div>
+    <label class="field" for="login-pw">Password<input type="password" id="login-pw" autocomplete="current-password" required></label>
+    <p class="warnline" id="login-err" hidden></p>
+    <button class="btn primary" type="submit">Sign in</button>
+  </form>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="/leave-core.js"></script>
+<script src="/tower3d.js"></script>
+<script src="/game.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

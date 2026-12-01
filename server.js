@@ -1,0 +1,234 @@
+'use strict';
+/* Hospital Tower web service: the 3D page, the leave API, the WhatsApp webhook and the daily reminder. */
+const path = require('path');
+const crypto = require('crypto');
+const express = require('express');
+const Core = require('./public/leave-core.js');
+const { loadConfig, configProblems } = require('./src/config');
+const { createStore, getProfile } = require('./src/store');
+const { createWhatsApp } = require('./src/whatsapp');
+const { createClaude, claudeErrorReason } = require('./src/claude');
+const { createBot } = require('./src/bot');
+const { createScheduler } = require('./src/scheduler');
+
+const COOKIE = 'ht_session';
+const SESSION_DAYS = 30;
+const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+
+function createApp({ cfg, store, whatsapp, claude, bot, log = console, now = () => new Date() }) {
+  const app = express();
+  app.disable('x-powered-by');
+  app.set('trust proxy', 1); // App Platform puts one proxy in front of the app
+
+  /* ---------- security headers ---------- */
+  app.use((req, res, next) => {
+    res.set({
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'same-origin',
+      'X-Frame-Options': 'DENY',
+      'Content-Security-Policy': "default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    });
+    if (cfg.production) res.set('Strict-Transport-Security', 'max-age=31536000');
+    next();
+  });
+
+  /* ---------- health ---------- */
+  app.get('/healthz', async (req, res) => {
+    try { await store.ping(); res.json({ ok: true }); }
+    catch (e) { log.error('[health] database check failed:', e.message); res.status(503).json({ ok: false }); }
+  });
+
+  /* ---------- WhatsApp webhook (signed by Meta, no login) ---------- */
+  app.get('/webhook/whatsapp', (req, res) => {
+    const ok = whatsapp.configured && req.query['hub.mode'] === 'subscribe' && safeEqual(String(req.query['hub.verify_token'] || ''), whatsapp.verifyToken);
+    if (!ok) return res.sendStatus(403);
+    res.type('text/plain').send(String(req.query['hub.challenge'] || ''));
+  });
+  app.post('/webhook/whatsapp', express.raw({ type: '*/*', limit: '1mb' }), (req, res) => {
+    if (!whatsapp.configured) return res.sendStatus(404);
+    if (!whatsapp.verifySignature(req.body, req.get('x-hub-signature-256'))) { log.warn('[webhook] rejected a request with a bad signature'); return res.sendStatus(401); }
+    let body; try { body = JSON.parse(req.body.toString('utf8')); } catch (e) { return res.sendStatus(400); }
+    res.sendStatus(200); // answer Meta at once; replies are sent separately
+    for (const m of whatsapp.extractMessages(body)) {
+      handleIncoming(m).catch(e => log.error('[webhook] could not handle a message:', e.message));
+    }
+  });
+  async function handleIncoming(m) {
+    if (!m.id || m.from !== whatsapp.owner) { if (m.from) log.warn(`[webhook] ignored a message from ${whatsapp.mask(m.from)}; only OWNER_WHATSAPP can use the bot.`); return; }
+    if (!(await store.markSeen(m.id))) return; // Meta delivered this one before
+    const reply = await bot.handle(m.text);
+    await whatsapp.sendText(whatsapp.owner, reply);
+  }
+  app.locals.handleIncoming = handleIncoming;
+
+  /* ---------- login ---------- */
+  const secret = cfg.sessionSecret || crypto.createHash('sha256').update('hospital-tower-session:' + cfg.appPassword).digest('hex');
+  const sign = v => crypto.createHmac('sha256', secret).update(v).digest('base64url');
+  const authOn = !!cfg.appPassword;
+  if (!authOn) log.warn('[auth] APP_PASSWORD is not set: the page and API are open. Only do this on your own computer.');
+  function sessionValid(req) {
+    if (!authOn) return true;
+    const raw = parseCookies(req.get('cookie'))[COOKIE] || '';
+    const [exp, sig] = raw.split('.');
+    return !!exp && !!sig && Number(exp) > Date.now() && safeEqual(sig, sign(exp));
+  }
+  const attempts = new Map();
+  const api = express.Router();
+  api.use(express.json({ limit: '8mb' }));
+  api.use((req, res, next) => { // same-origin check for anything that changes data
+    if (req.method === 'GET') return next();
+    const origin = req.get('origin');
+    if (!origin) return next();
+    let host = ''; try { host = new URL(origin).host; } catch (e) { /* "null" or malformed */ }
+    if (host !== req.get('host')) return res.status(403).json({ error: 'Requests must come from this site.' });
+    next();
+  });
+  api.post('/login', (req, res) => {
+    if (!authOn) return res.json({ ok: true });
+    const ip = req.ip || 'x'; const t = Date.now();
+    const a = (attempts.get(ip) || []).filter(x => t - x < 15 * 60 * 1000);
+    if (a.length >= 10) return res.status(429).json({ error: 'Too many tries. Wait 15 minutes and try again.' });
+    a.push(t); attempts.set(ip, a);
+    const pw = String((req.body && req.body.password) || '');
+    if (!safeEqual(crypto.createHash('sha256').update(pw).digest('hex'), crypto.createHash('sha256').update(cfg.appPassword).digest('hex'))) {
+      return res.status(401).json({ error: 'That password is not right.' });
+    }
+    attempts.delete(ip);
+    const exp = String(Date.now() + SESSION_DAYS * 864e5);
+    res.cookie(COOKIE, `${exp}.${sign(exp)}`, { httpOnly: true, secure: cfg.production, sameSite: 'strict', maxAge: SESSION_DAYS * 864e5, path: '/' });
+    res.json({ ok: true });
+  });
+  api.post('/logout', (req, res) => { res.clearCookie(COOKIE, { path: '/' }); res.json({ ok: true }); });
+  api.use((req, res, next) => sessionValid(req) ? next() : res.status(401).json({ error: 'Sign in first.', login: true }));
+
+  /* ---------- leave papers ---------- */
+  const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+  api.get('/state', wrap(async (req, res) => {
+    const [records, profile] = await Promise.all([store.listLeaves(), getProfile(store)]);
+    res.json({
+      today: Core.toISO(now()), records, profile,
+      config: {
+        storage: store.kind,
+        whatsapp: { configured: whatsapp.configured, owner: whatsapp.ownerMasked, reminderTime: cfg.reminder.time, reminderDays: cfg.reminder.days, reminderTemplate: !!cfg.whatsapp.reminderTemplate },
+        claude: !!claude, timeZone: cfg.timeZone, auth: authOn,
+      },
+    });
+  }));
+  api.post('/leaves', wrap(async (req, res) => {
+    const check = Core.validateRecord(req.body, now());
+    if (!check.ok) return res.status(400).json({ error: check.error });
+    const source = req.body.source === 'whatsapp' ? 'whatsapp' : 'web';
+    res.status(201).json(await store.createLeave(check.value, source));
+  }));
+  api.patch('/leaves/:id', wrap(async (req, res) => {
+    const patch = {};
+    if (req.body.status !== undefined) { if (!Core.STATUSES.includes(req.body.status)) return res.status(400).json({ error: 'Unknown status.' }); patch.status = req.body.status; }
+    if (req.body.certificate !== undefined) patch.certificate = !!req.body.certificate;
+    const rec = await store.updateLeave(String(req.params.id), patch);
+    if (!rec) return res.status(404).json({ error: 'That paper was not found.' });
+    res.json(rec);
+  }));
+  api.delete('/leaves/:id', wrap(async (req, res) => {
+    if (!(await store.deleteLeave(String(req.params.id)))) return res.status(404).json({ error: 'That paper was not found.' });
+    res.json({ ok: true });
+  }));
+  api.post('/leaves/submit-all', wrap(async (req, res) => { res.json({ submitted: (await store.submitAllDrafts()).length }); }));
+  api.put('/profile', wrap(async (req, res) => {
+    const cur = await getProfile(store); const next = Object.assign({}, cur);
+    if (req.body.annualEntitlement !== undefined) {
+      const v = Number(req.body.annualEntitlement);
+      if (!(v >= 0 && v <= Core.LIMITS.maxAnnual) || Math.round(v * 2) !== v * 2) return res.status(400).json({ error: `Annual leave must be between 0 and ${Core.LIMITS.maxAnnual} days.` });
+      next.annualEntitlement = v;
+    }
+    if (req.body.phone !== undefined) {
+      const p = String(req.body.phone).trim();
+      if (p && p.replace(/\D/g, '').length < 8) return res.status(400).json({ error: 'Include the country code in the number.' });
+      next.phone = p.slice(0, 32);
+    }
+    await store.setSetting('profile', next);
+    res.json(next);
+  }));
+
+  /* ---------- reading messages and lab reports ---------- */
+  api.post('/parse', wrap(async (req, res) => {
+    const text = String((req.body && req.body.text) || '').trim();
+    if (!text) return res.status(400).json({ error: 'Paste a message first.' });
+    if (text.length > 2000) return res.status(400).json({ error: 'That message is too long. Paste just the part about your leave.' });
+    const at = now();
+    if (claude) {
+      try { return res.json({ parsed: await claude.parseLeave(text, at), by: 'claude' }); }
+      catch (e) { log.warn('[parse] Claude failed, using the built-in reader:', claudeErrorReason(e).message); }
+    }
+    res.json({ parsed: Core.normalizeParsed(Core.parseMessage(text, at), at), by: 'local' });
+  }));
+  api.post('/lab/read', wrap(async (req, res) => {
+    if (!claude) return res.status(501).json({ error: 'The lab reader needs Claude. Set ANTHROPIC_API_KEY on the server.' });
+    const text = String((req.body && req.body.text) || '').trim();
+    let image = null;
+    if (req.body && req.body.image) {
+      const { mediaType, data } = req.body.image;
+      if (!IMAGE_TYPES.includes(mediaType) || typeof data !== 'string' || !/^[A-Za-z0-9+/=]+$/.test(data)) return res.status(400).json({ error: 'Use a JPEG, PNG, WebP or GIF photo.' });
+      if (data.length > 7 * 1024 * 1024) return res.status(413).json({ error: 'That photo is too large. Use one under 5 MB.' });
+      image = { mediaType, data };
+    }
+    if (!text && !image) return res.status(400).json({ error: 'Paste a report or add a photo first.' });
+    if (text.length > 30000) return res.status(400).json({ error: 'That report is too long. Paste the results section only.' });
+    try { res.json(await claude.readLab({ text, image })); }
+    catch (e) { const r = claudeErrorReason(e); log.warn('[lab] Claude failed:', e.message); res.status(r.status).json({ error: r.message }); }
+  }));
+
+  /* ---------- WhatsApp from the page ---------- */
+  api.post('/whatsapp/send-update', wrap(async (req, res) => {
+    if (!whatsapp.configured) return res.status(409).json({ error: 'WhatsApp is not set up on the server yet.' });
+    const [records, profile] = await Promise.all([store.listLeaves(), getProfile(store)]);
+    try { await whatsapp.sendText(whatsapp.owner, Core.updateText(records, profile, now())); res.json({ ok: true }); }
+    catch (e) {
+      log.error('[whatsapp] send-update failed:', e.message);
+      const outside = e.graphCode === 131047; // more than 24 hours since you last wrote to the number
+      res.status(502).json({ error: outside ? 'WhatsApp only allows this within 24 hours of your last message to the number. Send it any message first, then try again.' : 'WhatsApp did not accept the message. Check the server logs.' });
+    }
+  }));
+
+  app.use('/api', api);
+  app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));
+  app.use(express.static(path.join(__dirname, 'public'), { index: 'index.html', maxAge: cfg.production ? '1h' : 0 }));
+  app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
+    if (err.type === 'entity.too.large') return res.status(413).json({ error: 'That is too large to send.' });
+    if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'The request was not valid JSON.' });
+    log.error('[error]', err.stack || err.message);
+    res.status(500).json({ error: 'Something went wrong on the server.' });
+  });
+  return app;
+}
+
+function safeEqual(a, b) {
+  const A = Buffer.from(String(a)), B = Buffer.from(String(b));
+  return A.length === B.length && crypto.timingSafeEqual(A, B);
+}
+function parseCookies(header) {
+  const out = {};
+  for (const part of String(header || '').split(';')) { const i = part.indexOf('='); if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim()); }
+  return out;
+}
+
+async function main() {
+  const cfg = loadConfig();
+  const problems = configProblems(cfg);
+  if (problems.length) { problems.forEach(p => console.error('[config] ' + p)); process.exit(1); }
+  const store = await createStore(cfg);
+  const whatsapp = createWhatsApp(cfg);
+  const claude = createClaude(cfg);
+  const bot = createBot({ store, claude });
+  const app = createApp({ cfg, store, whatsapp, claude, bot });
+  const scheduler = createScheduler({ store, whatsapp, cfg });
+  const server = app.listen(cfg.port, () => {
+    console.log(`[start] Hospital Tower on port ${cfg.port} · storage ${store.kind} · WhatsApp ${whatsapp.configured ? 'on' : 'off'} · Claude ${claude ? 'on (' + claude.model + ')' : 'off'} · time zone ${cfg.timeZone}`);
+    scheduler.start();
+  });
+  const stop = () => { scheduler.stop(); server.close(() => store.close().finally(() => process.exit(0))); setTimeout(() => process.exit(0), 8000).unref(); };
+  process.on('SIGTERM', stop); process.on('SIGINT', stop);
+}
+
+if (require.main === module) main().catch(e => { console.error('[start] failed:', e.message); process.exit(1); });
+
+module.exports = { createApp, safeEqual, parseCookies };

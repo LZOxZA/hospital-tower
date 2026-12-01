@@ -1,0 +1,70 @@
+# Hospital Tower
+
+A 3D five-floor hospital with a leave office, manager reminders and a WhatsApp desk. It runs on DigitalOcean App Platform with a Postgres database.
+
+| Floor | Department | What it does |
+|---|---|---|
+| G | Emergency & Reception | Visitor help desk, emergency triage scale |
+| 1 | Laboratory | Claude reads lab reports, microbiology in detail |
+| 2 | Staff Games Lounge | Break-time game |
+| 3 | Administration | Sick leave (15/year), annual leave (you set it), casual leave (4/year), permissions (4/month) |
+| 4 | Manager’s Office | Reminders, submitting papers, WhatsApp updates |
+
+## How WhatsApp works
+
+You text the hospital's WhatsApp Business number in your own words, in English or Arabic:
+
+- `Sick leave today and tomorrow`
+- `Permission 3 Dec 9 to 11am`
+- `اجازة عارضة بكرة`
+
+The bot saves it as a draft and replies with what is left. Commands: `BALANCE`, `SUBMIT`, `UNDO`, `HELP`. Every day at `REMINDER_TIME`, the Manager's Office sends you a reminder (today's permission, drafts to submit, missing medical certificates). Only `OWNER_WHATSAPP` can use the bot. Messages from any other number are ignored.
+
+## Run it on your computer
+
+```bash
+npm install
+cp .env.example .env   # then edit it
+npm run dev            # reads .env · http://localhost:8080
+npm test
+```
+
+Without `DATABASE_URL`, papers are kept in `data/store.json`.
+
+## Put it on DigitalOcean
+
+1. **GitHub.** Push this folder to a GitHub repository.
+2. **App.** In DigitalOcean, go to Apps → Create App → GitHub, and allow DigitalOcean to read the repository. Edit `.do/app.yaml` (your GitHub user, the region and `TZ`), then create the app from that spec. You can also run `doctl apps create --spec .do/app.yaml`. The spec creates the web service and a small Postgres database.
+3. **Secrets.** In the app's Settings → Environment Variables, set:
+   - `APP_PASSWORD`: at least 10 characters. The app won't start without it.
+   - `ANTHROPIC_API_KEY`: from console.anthropic.com. It turns on the lab reader and the Claude message reader. Without it, a built-in reader handles common phrasings.
+4. **WhatsApp (Meta).** At developers.facebook.com, create an app of type Business and add the WhatsApp product.
+   - Phone number ID: shown under WhatsApp → API Setup. Set it as `WHATSAPP_PHONE_NUMBER_ID`.
+   - Token: create a System User in Meta Business settings, give it the app, and generate a permanent token with `whatsapp_business_messaging`. Set it as `WHATSAPP_TOKEN`. Don't use the 24-hour test token.
+   - App secret: App settings → Basic. Set it as `WHATSAPP_APP_SECRET`.
+   - Verify token: any long random text you choose. Set it as `WHATSAPP_VERIFY_TOKEN`.
+   - Your own number with country code: set it as `OWNER_WHATSAPP`.
+   - Webhook: under WhatsApp → Configuration, set the callback URL to `https://<your-app>.ondigitalocean.app/webhook/whatsapp`, enter the same verify token, and subscribe to the `messages` field.
+5. **Daily reminder outside the 24-hour window.** WhatsApp lets a business start a conversation only with an approved template. Create a Utility template, for example `leave_reminder` with the body `Hospital Tower reminder: {{1}}`. Once it's approved, set `WHATSAPP_REMINDER_TEMPLATE=leave_reminder`. Without a template, the reminder is delivered only if you messaged the number in the last 24 hours.
+
+Keep `instance_count` at 1. The reminder runs inside the web service, and the date of the last reminder is stored, so restarts don't send it twice.
+
+## Settings
+
+| Variable | Meaning |
+|---|---|
+| `APP_PASSWORD` | Password for the web page (required in production) |
+| `DATABASE_URL`, `DATABASE_CA_CERT` | Filled in by App Platform from the attached database |
+| `TZ` | Your time zone, e.g. `Asia/Dubai`. Decides "today" and the reminder time |
+| `REMINDER_TIME` | `HH:MM`, default `16:00` |
+| `REMINDER_DAYS` | Days to remind, `0` = Sunday … `6` = Saturday |
+| `REMINDERS` | `off` turns the daily reminder off |
+| `ANTHROPIC_API_KEY` | Turns on Claude (`claude-opus-5-5`; change with `CLAUDE_MODEL`) |
+| `WHATSAPP_*`, `OWNER_WHATSAPP` | See step 4 |
+
+## Notes
+
+- The page and API need the password. Sessions last 30 days, in an HttpOnly, SameSite=Strict cookie.
+- WhatsApp webhooks are checked against Meta's `X-Hub-Signature-256` signature. Repeated deliveries are ignored.
+- Claude requests use server-side refusal fallbacks (`fallbacks: "default"`). If Claude can't read a message, the built-in reader is used.
+- The lab reader explains results for understanding only. It does not diagnose or prescribe.
