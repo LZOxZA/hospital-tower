@@ -349,6 +349,45 @@ $('#wa-copy').addEventListener('click', () => {
   try { navigator.clipboard.writeText(text).then(() => toast('Message copied.'), fallback); } catch(e){ fallback(); }
 });
 
+/* ------------------------------------------------------------------ Claude API key */
+function renderAI(){
+  const k = S.config && S.config.claudeKey; const on = !!(S.config && S.config.claude);
+  const pill = $('#ai-status'); pill.textContent = on ? 'Connected' : 'Not connected'; pill.className = 'pill ' + (on ? 'on' : 'off');
+  $('#ai-status-text').textContent = !S.config ? '' : on
+    ? `The AI agent, the lab reader and THINK are on (${k.model}). Key ending …${k.ending || '????'}, ${k.source === 'website' ? 'added on this website' : 'from the server settings file'}. Paste a new key below to replace it.`
+    : 'Paste your Claude API key to turn on the AI agent in Telegram and WhatsApp, the lab reader, and THINK.';
+  $('#ai-remove').hidden = !(k && k.source === 'website');
+}
+async function waitForRestart(){
+  for (let i = 0; i < 20; i++){
+    await new Promise(r => setTimeout(r, 1500));
+    try { const r = await fetch('/healthz', { cache:'no-store' }); if (r.ok) break; } catch(e){}
+  }
+  await refresh();
+}
+$('#ai-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const key = $('#ai-key').value.trim();
+  if (!key){ toast('Paste your Claude API key first.'); $('#ai-key').focus(); return; }
+  const b = $('#ai-save'); b.disabled = true; b.textContent = 'Checking the key…';
+  try {
+    const r = await api('PUT', '/api/claude-key', { key });
+    $('#ai-key').value = '';
+    toast(`Key …${r.ending} works. Restarting the app to use it…`);
+    b.textContent = 'Restarting…';
+    await waitForRestart();
+    toast('Claude is connected.');
+  } catch(x){ if (!x.quiet) toast(x.message); }
+  b.disabled = false; b.textContent = 'Save key';
+});
+$('#ai-remove').addEventListener('click', async () => {
+  const b = $('#ai-remove');
+  if (b.dataset.armed !== '1'){ b.dataset.armed = '1'; b.textContent = 'Confirm remove'; b.classList.add('danger'); setTimeout(() => { b.dataset.armed = ''; b.textContent = 'Remove key'; b.classList.remove('danger'); }, 4000); return; }
+  b.disabled = true;
+  try { await api('DELETE', '/api/claude-key'); toast('Key removed. Restarting…'); await waitForRestart(); } catch(x){ if (!x.quiet) toast(x.message); }
+  b.disabled = false; b.dataset.armed = ''; b.textContent = 'Remove key'; b.classList.remove('danger');
+});
+
 /* ------------------------------------------------------------------ My reminders */
 function renderMyReminders(){
   const ul = $('#myrems'); ul.replaceChildren();
@@ -436,11 +475,11 @@ $('#lab-example').addEventListener('click', () => { $('#lab-in').value = EXAMPLE
 function renderAll(){
   renderBalances($('#bal-full'), false); renderBalances($('#bal-mini'), true);
   $('#bal-period').textContent = `${new Date().getFullYear()} · permissions reset monthly`;
-  renderRecords(); renderManager(); renderMyReminders();
+  renderRecords(); renderManager(); renderMyReminders(); renderAI();
   $$('[data-syncnote]').forEach(p => { p.textContent = S.note; p.classList.toggle('bad', !!S.noteBad); });
   const claudeOn = !!(S.config && S.config.claude);
   $('#lab-photo-wrap').hidden = !claudeOn;
-  if (S.config && !claudeOn && $('#lab-out').classList.contains('empty')) $('#lab-out').textContent = 'The reader needs Claude. Ask whoever runs the server to set ANTHROPIC_API_KEY.';
+  if (S.config && !claudeOn && $('#lab-out').classList.contains('empty')) $('#lab-out').textContent = 'The reader needs Claude. Add your Claude API key on the 4th floor, in the Claude AI card.';
 }
 
 /* ------------------------------------------------------------------ Boot */

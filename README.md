@@ -41,6 +41,8 @@ Settings: `TELEGRAM_BOT_TOKEN` and `TELEGRAM_OWNER_ID`. If the owner ID is empty
 
 ## The AI agent and reminders
 
+**Adding your Claude API key.** The simplest way is the website: 4th floor → **Claude AI** card → paste the key → **Save key**. The app checks it with Claude, stores it encrypted in the database (the encryption key comes from `APP_PASSWORD`, which lives only in the settings file), and restarts for a few seconds to use it. The key is never shown again, and **Remove key** takes it out. You can also run `bash /opt/hospital-tower/deploy/claude-setup.sh` on the Droplet, or put `ANTHROPIC_API_KEY` in the settings file. A key added on the website takes priority. If you change `APP_PASSWORD`, add the key on the website again.
+
 With `ANTHROPIC_API_KEY` set, every chat message on Telegram or WhatsApp goes to an AI agent (Claude, `claude-opus-5-5`). It runs on your server and uses tools on your database:
 
 | Tool | What it does |

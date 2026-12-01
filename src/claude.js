@@ -43,7 +43,8 @@ function textOf(response) {
 
 function createClaude(cfg, { client } = {}) {
   if (!cfg.claude.enabled && !client) return null;
-  const anthropic = client || new Anthropic();
+  // A key added on the website (cfg.claude.apiKey) wins; otherwise the SDK reads ANTHROPIC_API_KEY.
+  const anthropic = client || new Anthropic(cfg.claude.apiKey ? { apiKey: cfg.claude.apiKey } : undefined);
   const model = cfg.claude.model;
   // A declined request is re-run on Anthropic's recommended fallback model instead of failing.
   const base = { model, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' };

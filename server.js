@@ -14,6 +14,7 @@ const { createTelegram, createTelegramPoller } = require('./src/telegram');
 const { createAgent } = require('./src/agent');
 const Rem = require('./src/reminders');
 const { appVersion } = require('./src/version');
+const Keys = require('./src/keys');
 
 const COOKIE = 'ht_session';
 const SESSION_DAYS = 30;
@@ -21,7 +22,10 @@ const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 
 const TELEGRAM_OFF = { configured: false, ownerSet: false, ownerMasked: '' };
 
-function createApp({ cfg, store, whatsapp, telegram = TELEGRAM_OFF, claude, bot, agent = null, log = console, now = () => new Date() }) {
+/* restart: exits so the service manager (systemd, App Platform) starts the app again with new settings. */
+const restartSoon = () => setTimeout(() => process.exit(0), 700);
+
+function createApp({ cfg, store, whatsapp, telegram = TELEGRAM_OFF, claude, bot, agent = null, log = console, now = () => new Date(), checkKey = Keys.checkKey, restart = restartSoon }) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1); // App Platform puts one proxy in front of the app
@@ -117,6 +121,7 @@ function createApp({ cfg, store, whatsapp, telegram = TELEGRAM_OFF, claude, bot,
         storage: store.kind,
         whatsapp: { configured: whatsapp.configured, owner: whatsapp.ownerMasked, reminderTime: cfg.reminder.time, reminderDays: cfg.reminder.days, reminderTemplate: !!cfg.whatsapp.reminderTemplate },
         telegram: { configured: telegram.configured, ownerSet: telegram.ownerSet, owner: telegram.ownerMasked },
+        claudeKey: { source: cfg.claude.keySource || (cfg.claude.enabled ? 'settings file' : null), ending: cfg.claude.keyEnding || null, model: cfg.claude.model },
         claude: !!claude, agent: !!agent, timeZone: cfg.timeZone, auth: authOn,
       },
     });
@@ -177,7 +182,7 @@ function createApp({ cfg, store, whatsapp, telegram = TELEGRAM_OFF, claude, bot,
     res.json({ parsed: Core.normalizeParsed(Core.parseMessage(text, at), at), by: 'local' });
   }));
   api.post('/lab/read', wrap(async (req, res) => {
-    if (!claude) return res.status(501).json({ error: 'The lab reader needs Claude. Set ANTHROPIC_API_KEY on the server.' });
+    if (!claude) return res.status(501).json({ error: 'The lab reader needs Claude. Add your Claude API key on the 4th floor, in the Claude AI card.' });
     const text = String((req.body && req.body.text) || '').trim();
     let image = null;
     if (req.body && req.body.image) {
@@ -224,6 +229,25 @@ function createApp({ cfg, store, whatsapp, telegram = TELEGRAM_OFF, claude, bot,
     res.json({ ok: true });
   }));
 
+  /* ---------- Claude API key from the website ---------- */
+  api.put('/claude-key', wrap(async (req, res) => {
+    const key = String((req.body && req.body.key) || '').trim();
+    if (!Keys.KEY_SHAPE.test(key)) return res.status(400).json({ error: 'That is not a Claude API key. It starts with sk-ant- and comes from console.anthropic.com → API Keys.' });
+    try { await checkKey(key, cfg.claude.model); }
+    catch (e) { return res.status(e.status || 502).json({ error: e.message || 'Claude could not check the key.' }); }
+    await store.setSetting(Keys.SETTING, Keys.seal(cfg, key));
+    log.info(`[claude] a new API key (…${key.slice(-4)}) was added on the website; restarting to use it.`);
+    res.json({ ok: true, ending: key.slice(-4), restarting: true });
+    restart();
+  }));
+  api.delete('/claude-key', wrap(async (req, res) => {
+    if (!(await store.getSetting(Keys.SETTING, null))) return res.status(404).json({ error: 'No key was added on the website.' });
+    await store.setSetting(Keys.SETTING, null);
+    log.info('[claude] the API key added on the website was removed; restarting.');
+    res.json({ ok: true, restarting: true });
+    restart();
+  }));
+
   api.post('/telegram/send-update', wrap(async (req, res) => {
     if (!telegram.configured || !telegram.ownerSet) return res.status(409).json({ error: 'Telegram is not set up on the server yet.' });
     const [records, profile] = await Promise.all([store.listLeaves(), getProfile(store)]);
@@ -261,6 +285,9 @@ async function main() {
   const problems = configProblems(cfg);
   if (problems.length) { problems.forEach(p => console.error('[config] ' + p)); process.exit(1); }
   const store = await createStore(cfg);
+  const saved = await Keys.loadSavedKey(store, cfg);
+  if (saved) Object.assign(cfg.claude, { enabled: true, apiKey: saved.key, keySource: 'website', keyEnding: saved.ending });
+  else if (cfg.claude.enabled) Object.assign(cfg.claude, { keySource: 'settings file', keyEnding: (process.env.ANTHROPIC_API_KEY || '').slice(-4) });
   const whatsapp = createWhatsApp(cfg);
   const telegram = createTelegram(cfg);
   const claude = createClaude(cfg);
@@ -271,7 +298,7 @@ async function main() {
   const scheduler = createScheduler({ store, whatsapp, telegram, cfg });
   const poller = createTelegramPoller({ telegram, store, bot });
   const server = app.listen(cfg.port, cfg.host, () => {
-    console.log(`[start] Hospital Tower ${version} on ${cfg.host}:${cfg.port} · storage ${store.kind} · WhatsApp ${whatsapp.configured ? 'on' : 'off'} · Telegram ${telegram.configured ? (telegram.ownerSet ? 'on' : 'on, no owner yet') : 'off'} · Claude ${claude ? 'on (' + claude.model + (agent ? ', AI agent on' : '') + ')' : 'off'} · time zone ${cfg.timeZone}`);
+    console.log(`[start] Hospital Tower ${version} on ${cfg.host}:${cfg.port} · storage ${store.kind} · WhatsApp ${whatsapp.configured ? 'on' : 'off'} · Telegram ${telegram.configured ? (telegram.ownerSet ? 'on' : 'on, no owner yet') : 'off'} · Claude ${claude ? 'on (' + claude.model + (agent ? ', AI agent on' : '') + ', key from ' + cfg.claude.keySource + ')' : 'off'} · time zone ${cfg.timeZone}`);
     scheduler.start();
     poller.start();
   });

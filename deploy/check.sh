@@ -37,7 +37,8 @@ else
   [ -n "$(val DATABASE_URL)" ] && ok "DATABASE_URL is set" || bad "DATABASE_URL is missing" "Run: bash $APP_DIR/deploy/droplet-setup.sh"
   TZV="$(val TZ)"; if [ -f "/usr/share/zoneinfo/${TZV:-x}" ]; then ok "Time zone: $TZV (server time now: $(TZ="$TZV" date '+%a %d %b %H:%M'))"; else bad "TZ \"$TZV\" is not a time zone" "nano $ENV_FILE and set TZ, e.g. TZ=Asia/Dubai"; fi
   KEY="$(val ANTHROPIC_API_KEY)"
-  case "$KEY" in sk-ant-*) ok "ANTHROPIC_API_KEY is set (AI agent and lab reader)";; '') bad "ANTHROPIC_API_KEY is empty: no AI agent, no lab reader" "Get a key at console.anthropic.com, nano $ENV_FILE, paste it after ANTHROPIC_API_KEY=, then: systemctl restart $SERVICE";; *) bad "ANTHROPIC_API_KEY does not start with sk-ant-" "Copy the key again from console.anthropic.com";; esac
+  case "$KEY" in sk-ant-*) ok "ANTHROPIC_API_KEY is set (AI agent and lab reader)";; '') if journalctl -u "$SERVICE" -n 400 --no-pager -o cat 2>/dev/null | grep '\[start\]' | tail -1 | grep -q 'key from website'; then ok "Claude key added on the website (AI agent and lab reader on)"
+       else bad "No Claude key: no AI agent, no lab reader" "Add it on the website (4th floor → Claude AI card), or run: bash $APP_DIR/deploy/claude-setup.sh"; fi;; *) bad "ANTHROPIC_API_KEY does not start with sk-ant-" "Copy the key again from console.anthropic.com";; esac
   [ "$(val AGENT)" = "off" ] && bad "AGENT=off turns the AI agent off" "Remove the AGENT=off line, then: systemctl restart $SERVICE"
   TG="$(val TELEGRAM_BOT_TOKEN)"; TGO="$(val TELEGRAM_OWNER_ID)"
   if [ -z "$TG" ]; then bad "TELEGRAM_BOT_TOKEN is empty: Telegram is off" "Run: bash $APP_DIR/deploy/telegram-setup.sh"

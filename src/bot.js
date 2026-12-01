@@ -97,7 +97,7 @@ function createBot({ store, claude, agent = null, version = '', now = () => new 
 
   /* Lab reports: text, or an image { mediaType, data(base64) }. */
   async function readLab({ text = '', image = null } = {}) {
-    if (!claude) return 'The lab reader needs Claude. Add your Claude API key (ANTHROPIC_API_KEY) to the server settings and restart the app.';
+    if (!claude) return 'The lab reader needs Claude. Add your Claude API key on the website: 4th floor, Claude AI card.';
     try {
       const r = await claude.readLab({ text: text.slice(0, 30000), image });
       return markdownToChat(r.text) + (r.truncated ? '\n\n(The explanation was cut short. Send a shorter part of the report.)' : '') +
@@ -121,7 +121,7 @@ function createBot({ store, claude, agent = null, version = '', now = () => new 
     if (CMD.thinkingOn.test(t) || CMD.thinkingOff.test(t)) {
       const on = CMD.thinkingOn.test(t);
       await store.setSetting('prefs', Object.assign({}, await store.getSetting('prefs', {}), { showThinking: on }));
-      if (!agent) return 'This needs the AI agent. Add your Claude API key (ANTHROPIC_API_KEY) to the server settings first.';
+      if (!agent) return 'This needs the AI agent. Add your Claude API key on the website first: 4th floor, Claude AI card.';
       return on ? 'From now on, before each answer I will show what I understood, how I thought about it, and what I did. Send THINKING OFF to hide it.'
                 : 'OK, I will only show my answers. Send THINKING ON to see what I understood and how I thought again.';
     }
@@ -130,7 +130,7 @@ function createBot({ store, claude, agent = null, version = '', now = () => new 
       return `Explanations are ${on ? 'ON' : 'OFF'}. Send THINKING ${on ? 'OFF to hide' : 'ON to show'} what I understood and how I thought before each answer. For one careful answer, send THINK followed by your question.`;
     }
     if (CMD.thinkAlone.test(t)) return 'Send THINK followed by your question, for example: /think should I take my annual leave before or after the new year?';
-    if (CMD.help.test(t)) return HELP + (version ? `\n\nVersion ${version}${agent ? ' · AI agent on' : ' · AI agent off (no Claude key)'}` : '');
+    if (CMD.help.test(t)) return HELP + (version ? `\n\nVersion ${version}${agent ? ' · AI agent on' : ' · AI agent off (add your Claude key on the website, 4th floor)'}` : '');
     if (CMD.balance.test(t)) {
       const [records, profile] = await Promise.all([store.listLeaves(), getProfile(store)]);
       return Core.updateText(records, profile, now());
@@ -178,7 +178,7 @@ function createBot({ store, claude, agent = null, version = '', now = () => new 
 
     // Everything else goes to the AI agent, which can save papers, set reminders and answer questions.
     const deep = CMD.think.exec(String(text).trim());
-    if (deep && !agent) return 'Deep thinking needs the AI agent. Add your Claude API key (ANTHROPIC_API_KEY) to the server settings first.';
+    if (deep && !agent) return 'Deep thinking needs the AI agent. Add your Claude API key on the website first: 4th floor, Claude AI card.';
     if (agent) {
       try {
         const show = !!deep || !!(await store.getSetting('prefs', {})).showThinking;

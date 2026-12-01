@@ -269,6 +269,18 @@
           <p class="card-sub" id="tg-status-text"></p>
           <div class="actions"><button class="btn primary" id="tg-send" type="button" hidden>Send this update to my Telegram</button></div>
         </div>
+        <div class="card">
+          <div class="cardhead"><h3>Claude AI</h3><span class="pill" id="ai-status"></span></div>
+          <p class="card-sub" id="ai-status-text"></p>
+          <form class="row" id="ai-form" novalidate>
+            <label class="field" for="ai-key">Claude API key<input type="password" id="ai-key" autocomplete="off" spellcheck="false" placeholder="sk-ant-…"></label>
+          </form>
+          <div class="actions">
+            <button class="btn primary" type="submit" form="ai-form" id="ai-save">Save key</button>
+            <button class="btn" type="button" id="ai-remove" hidden>Remove key</button>
+          </div>
+          <p class="fine">Get a key at console.anthropic.com → API Keys. The key is checked with Claude, stored encrypted, and never shown again. The app restarts for a few seconds to start using it.</p>
+        </div>
         <div class="card"><h3>On duty</h3><ul class="roster" data-roster="4"></ul></div>
       </div>
     </section>
