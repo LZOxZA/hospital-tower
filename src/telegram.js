@@ -36,9 +36,14 @@ function createTelegram(cfg, { fetchImpl = globalThis.fetch, log = console } = {
 
   async function api(method, body, { timeoutMs = 15000 } = {}) {
     // The token is part of the URL: never log the URL.
-    const res = await fetchImpl(`https://api.telegram.org/bot${t.token}/${method}`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}), signal: AbortSignal.timeout(timeoutMs),
-    });
+    let res;
+    try {
+      res = await fetchImpl(`https://api.telegram.org/bot${t.token}/${method}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}), signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch (e) {
+      throw new Error(`could not reach Telegram for ${method} (${(e.cause && e.cause.code) || e.name || e.message}). Check the server's internet connection.`);
+    }
     let json = null; try { json = await res.json(); } catch (e) { /* not JSON */ }
     if (!res.ok || !json || !json.ok) {
       const e = new Error(`Telegram ${method} failed (${res.status}): ${(json && json.description) || 'no details'}`);

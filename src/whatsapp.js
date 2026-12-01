@@ -67,7 +67,7 @@ function createWhatsApp(cfg, { fetchImpl = globalThis.fetch, log = console } = {
   }
 
   const mask = n => (n ? '…' + String(n).slice(-4) : '');
-  if (!configured) log.info && log.info('[whatsapp] not configured; the bot and reminders are off.');
+  if (!configured) log.info && log.info('[whatsapp] not configured; the WhatsApp bot is off.');
   return { configured, owner: w.owner, ownerMasked: mask(w.owner), verifyToken: w.verifyToken, verifySignature, extractMessages, sendText, sendReminder, mask };
 }
 
