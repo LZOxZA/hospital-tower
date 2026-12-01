@@ -26,6 +26,8 @@ const HELP = [
   '- ANNUAL DAYS 35: days added to your annual leave every 1 January',
   '- ANNUAL LEFT 17: how many annual leave days you have left today (unused days then carry over each year)',
   '- LAB followed by your report: explain lab results (on Telegram you can also send a photo of the report)',
+  '- THINK followed by a question: I think harder, and show what I understood, how I reasoned and what I did',
+  '- THINKING ON / THINKING OFF: show or hide that with every answer',
   '- HELP: this message',
   '(On Telegram, commands also work with a slash: /balance, /papers, /submit …)',
 ].join('\n');
@@ -42,6 +44,11 @@ const CMD = {
   balance: /^(balance|status|update|report|رصيد|رصيدي|الرصيد|تحديث)$/,
   papers: /^(papers|my papers|list|history|اوراقي|أوراقي|طلباتي)$/,
   reminders: /^(reminders|my reminders|تذكيراتي|التذكيرات)$/,
+  thinkingOn: /^(thinking on|show thinking|show reasoning|explain on|explanations on|understanding on|اظهر التفكير|أظهر التفكير|اشرح لي)$/,
+  thinkingOff: /^(thinking off|hide thinking|hide reasoning|explain off|explanations off|understanding off|اخف التفكير|أخف التفكير|اخفي التفكير|بدون شرح)$/,
+  thinkingAsk: /^(thinking|explain|التفكير)$/,
+  thinkAlone: /^(think|فكر|فكّر)$/,
+  think: /^(?:\/?think(?:@\S+)?|فكر|فكّر)\s*[:,-]?\s+([\s\S]{2,})$/i,
   submit: /^(submit|submit all|send|قدم|قدّم|ارسل|أرسل|تقديم)$/,
   undo: /^(undo|cancel|delete last|تراجع|الغاء|إلغاء)$/,
   certificate: /^(certificate|certificate in|cert|شهادة|التقرير|تقرير)$/,
@@ -52,6 +59,24 @@ const CMD = {
 };
 
 /* Claude writes lab answers in Markdown; chat apps get *bold* headings and bullet lines. */
+/* The explanation shown before an answer when THINKING is on, or for THINK:
+   what Claude understood, a summary of its thinking, and the changes it really made. */
+function shorten(text, max) {
+  let s = markdownToChat(text).replace(/\n{3,}/g, '\n\n');
+  if (s.length > max) { const cut = s.lastIndexOf('. ', max); s = s.slice(0, cut > max / 2 ? cut + 1 : max) + ' …'; }
+  return s;
+}
+function explainBlocks({ understood, thinking, actions }, message, max = 1200) {
+  const ar = /[\u0600-\u06FF]/.test(String(message));
+  const T = ar ? { u: '📝 *ما فهمته منك*', t: '💭 *كيف فكرت*', d: '✅ *ما قمت به*', a: '💬 *الرد*' }
+               : { u: '📝 *What I understood*', t: '💭 *How I thought about it*', d: '✅ *What I did*', a: '💬 *My answer*' };
+  const parts = [];
+  if (understood) parts.push(`${T.u}\n${shorten(understood, 600)}`);
+  if (thinking) parts.push(`${T.t}\n${shorten(thinking, max)}`);
+  if (actions && actions.length) parts.push(`${T.d}\n${actions.map(a => '- ' + a).join('\n')}`);
+  return parts.length ? parts.join('\n\n') + `\n\n${T.a}\n` : '';
+}
+
 function markdownToChat(md) {
   return String(md)
     .replace(/^#{1,4}\s+(.+)$/gm, '*$1*')
@@ -93,6 +118,18 @@ function createBot({ store, claude, agent = null, version = '', now = () => new 
   async function handle(text, { source = 'whatsapp' } = {}) {
     const t = norm(text);
     if (!t) return 'I can read text messages and, on Telegram, photos of lab reports. Send HELP to see what I understand.';
+    if (CMD.thinkingOn.test(t) || CMD.thinkingOff.test(t)) {
+      const on = CMD.thinkingOn.test(t);
+      await store.setSetting('prefs', Object.assign({}, await store.getSetting('prefs', {}), { showThinking: on }));
+      if (!agent) return 'This needs the AI agent. Add your Claude API key (ANTHROPIC_API_KEY) to the server settings first.';
+      return on ? 'From now on, before each answer I will show what I understood, how I thought about it, and what I did. Send THINKING OFF to hide it.'
+                : 'OK, I will only show my answers. Send THINKING ON to see what I understood and how I thought again.';
+    }
+    if (CMD.thinkingAsk.test(t)) {
+      const on = !!(await store.getSetting('prefs', {})).showThinking;
+      return `Explanations are ${on ? 'ON' : 'OFF'}. Send THINKING ${on ? 'OFF to hide' : 'ON to show'} what I understood and how I thought before each answer. For one careful answer, send THINK followed by your question.`;
+    }
+    if (CMD.thinkAlone.test(t)) return 'Send THINK followed by your question, for example: /think should I take my annual leave before or after the new year?';
     if (CMD.help.test(t)) return HELP + (version ? `\n\nVersion ${version}${agent ? ' · AI agent on' : ' · AI agent off (no Claude key)'}` : '');
     if (CMD.balance.test(t)) {
       const [records, profile] = await Promise.all([store.listLeaves(), getProfile(store)]);
@@ -140,8 +177,14 @@ function createBot({ store, claude, agent = null, version = '', now = () => new 
     if (/^(lab|تحليل|تحاليل)$/.test(t)) return 'Send LAB followed by the report text, or on Telegram send a photo of the report.';
 
     // Everything else goes to the AI agent, which can save papers, set reminders and answer questions.
+    const deep = CMD.think.exec(String(text).trim());
+    if (deep && !agent) return 'Deep thinking needs the AI agent. Add your Claude API key (ANTHROPIC_API_KEY) to the server settings first.';
     if (agent) {
-      try { return markdownToChat(await agent.answer(text, { source })); }
+      try {
+        const show = !!deep || !!(await store.getSetting('prefs', {})).showThinking;
+        const r = await agent.answer(deep ? deep[1] : text, { source, deep: !!deep, explain: show });
+        return (show ? explainBlocks(r, text, deep ? 2000 : 1200) : '') + markdownToChat(r.reply);
+      }
       catch (e) { log.warn('[bot] the AI agent could not answer; using the built-in readers.', e.message); }
     }
     const rem = R.parseReminderMessage(text, now());
@@ -173,4 +216,4 @@ function createBot({ store, claude, agent = null, version = '', now = () => new 
   return { handle, readLab, HELP };
 }
 
-module.exports = { createBot, HELP, markdownToChat };
+module.exports = { createBot, HELP, markdownToChat, explainBlocks };

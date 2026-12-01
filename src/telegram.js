@@ -27,6 +27,8 @@ const COMMANDS = [
   { command: 'certificate', description: 'Mark your sick leave certificate as handed in' },
   { command: 'annualleft', description: 'Days of annual leave you have left today, e.g. /annualleft 17' },
   { command: 'lab', description: 'Explain a lab report (or just send a photo of it)' },
+  { command: 'think', description: 'Think harder about a question and show the reasoning' },
+  { command: 'thinking', description: 'THINKING ON / OFF: show what I understood and how I thought' },
   { command: 'help', description: 'What I understand' },
 ];
 
@@ -115,6 +117,7 @@ function createTelegramPoller({ telegram, store, bot, log = console, sleep = ms 
     } else {
       const text = typeof msg.text === 'string' ? msg.text : '';
       if (/^\/?(lab|تحليل|تحاليل)\b/i.test(text.trim()) && text.trim().length > 25) await telegram.sendText(chat, 'Reading your lab report… this can take up to a minute.');
+      else if (/^(\/?think(@\S+)?|فكر|فكّر)\s+\S/i.test(text.trim())) await telegram.sendText(chat, '💭 Thinking it through… this can take a minute.');
       reply = await bot.handle(text, { source: 'telegram' });
     }
     await telegram.sendText(chat, reply);

@@ -55,6 +55,13 @@ So you can write naturally: *"sick tomorrow, and remind me Thursday morning to h
 
 Reminders are sent at their time to every connected chat app, and repeating ones move to their next time. The daily manager reminder also lists what is still to come that day. You can see, add and remove reminders on the 4th floor of the website.
 
+**Seeing how it understood you and how it thought.** Claude thinks before every answer (adaptive thinking), and the app asks for a readable summary of that thinking. Send `THINKING ON` (or `/thinking on`) to see, before each answer:
+- 📝 *What I understood*: your message restated with the exact dates and times it worked out, so you can spot a misunderstanding at once
+- 💭 *How I thought about it*: a summary of its reasoning
+- ✅ *What I did*: the changes actually made, built from the tool results rather than written by Claude
+
+`THINKING OFF` hides them again. `/think` followed by a question gives one careful answer at a higher effort (`THINK_EFFORT`, default `high`) with all three sections. Lab reports also use the higher effort. With an Arabic message the section titles are in Arabic.
+
 The agent remembers the last 8 exchanges for context. `AGENT_EFFORT` (`low`, `medium`, `high`) trades speed for care, and `AGENT=off` turns the agent off. Each message the agent handles is a paid call to the Claude API.
 
 ## Run it on your computer
@@ -100,6 +107,7 @@ Keep `instance_count` at 1. The reminder runs inside the web service, and the da
 | `WHATSAPP_*`, `OWNER_WHATSAPP` | See step 4 |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_OWNER_ID` | Telegram bot (see above) |
 | `AGENT_EFFORT`, `AGENT` | The AI agent: `low` / `medium` (default) / `high`; `off` turns it off |
+| `THINK_EFFORT` | `/think` and lab reports: `high` (default), `xhigh` or `max` |
 
 ## Notes
 

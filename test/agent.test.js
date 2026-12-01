@@ -44,7 +44,8 @@ test('one message, two jobs: the agent saves a leave and sets a reminder, then c
   ]);
   const agent = createAgent({ store, claude, cfg: loadConfig({ TZ: 'UTC' }), now: NOW, log: quiet });
   const out = await agent.answer('sick tomorrow with flu, remind me thursday morning about the certificate', { source: 'telegram' });
-  assert.match(out, /saved as a draft/);
+  assert.match(out.reply, /saved as a draft/);
+  assert.deepEqual(out.actions, ['Saved Sick leave 2 Dec 2026 (1 day) as draft', 'Set a reminder: Thu 3 Dec, 09:00 · Hand in the medical certificate']);
   const [leave] = await store.listLeaves();
   assert.deepEqual([leave.type, leave.start, leave.status, leave.source], ['sick', '2026-12-02', 'draft', 'telegram']);
   const [rem] = await store.listReminders();
@@ -169,4 +170,51 @@ test('the built-in reader understands relative times and keeps the words after "
   assert.equal(p('remind me at 3 to pick up the kids').due, '2026-12-01 15:00');
   assert.equal(p('remind me at 05:30 to pray').due, '2026-12-02 05:30');
   assert.equal(p('good morning'), null);
+});
+
+test('requests ask for a readable thinking summary; THINK uses the higher effort', async () => {
+  const store = await freshStore();
+  const claude = fakeClaude([reply('Fine.'), reply('Fine.')]);
+  const agent = createAgent({ store, claude, cfg: loadConfig({}), now: NOW, log: quiet });
+  await agent.answer('hello');
+  await agent.answer('hello', { deep: true });
+  assert.deepEqual(claude.requests[0].thinking, { type: 'adaptive', display: 'summarized' });
+  assert.equal(claude.requests[0].output_config.effort, 'medium');
+  assert.equal(claude.requests[1].output_config.effort, 'high');
+  assert.doesNotMatch(claude.requests[0].messages[0].content, /UNDERSTOOD/);
+});
+
+test('THINK shows what was understood, the thinking summary and the real changes, then the answer', async () => {
+  const store = await freshStore();
+  const claude = fakeClaude([
+    { stop_reason: 'tool_use', content: [{ type: 'thinking', thinking: 'They want **annual leave** after New Year, so 3-5 Jan uses the new balance.', signature: 's' },
+      toolUse('t1', 'save_leave', { type: 'annual', start: '2027-01-03', end: '2027-01-05', days: 3, time_from: '', time_to: '', note: '', certificate: false, submit: false })] },
+    reply('UNDERSTOOD: You asked to take annual leave from Sun 3 Jan to Tue 5 Jan 2027.\n\nDone, saved as a draft. You will have 49 days left after it.'),
+  ]);
+  const agent = createAgent({ store, claude, cfg: loadConfig({}), now: NOW, log: quiet });
+  const bot = createBot({ store, claude, agent, now: NOW, log: quiet });
+  const out = await bot.handle('/think annual leave 3 to 5 Jan', { source: 'telegram' });
+  assert.match(claude.requests[0].messages[0].content, /begins exactly with "UNDERSTOOD:"/);
+  assert.match(claude.requests[0].messages[0].content, /New message:\nannual leave 3 to 5 Jan$/);
+  assert.match(out, /^📝 \*What I understood\*\nYou asked to take annual leave from Sun 3 Jan to Tue 5 Jan 2027\./);
+  assert.match(out, /💭 \*How I thought about it\*\nThey want \*annual leave\* after New Year/);
+  assert.match(out, /✅ \*What I did\*\n- Saved Annual leave 3 Jan → 5 Jan 2027 \(3 days\) as draft/);
+  assert.match(out, /💬 \*My answer\*\nDone, saved as a draft\./);
+  assert.doesNotMatch(out, /UNDERSTOOD:/);
+});
+
+test('THINKING ON shows explanations with every answer, in Arabic when the message is Arabic', async () => {
+  const store = await freshStore();
+  const claude = fakeClaude([{ stop_reason: 'end_turn', content: [{ type: 'thinking', thinking: 'Casual leave tomorrow.', signature: 's' }, { type: 'text', text: 'UNDERSTOOD: إجازة عارضة بكرة\n\nتم.' }] }]);
+  const agent = createAgent({ store, claude, cfg: loadConfig({}), now: NOW, log: quiet });
+  const bot = createBot({ store, claude, agent, now: NOW, log: quiet });
+  assert.match(await bot.handle('/thinking'), /Explanations are OFF/);
+  assert.match(await bot.handle('thinking on'), /what I understood/);
+  const out = await bot.handle('اجازة عارضة بكرة', { source: 'telegram' });
+  assert.match(out, /📝 \*ما فهمته منك\*\nإجازة عارضة بكرة/);
+  assert.match(out, /💭 \*كيف فكرت\*/);
+  assert.match(out, /💬 \*الرد\*\nتم\.$/);
+  assert.match(await bot.handle('/think'), /Send THINK followed by your question/);
+  await bot.handle('thinking off');
+  assert.equal((await store.getSetting('prefs')).showThinking, false);
 });

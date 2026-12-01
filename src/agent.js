@@ -78,6 +78,7 @@ How to write:
 function createAgent({ store, claude, cfg, now = () => new Date(), log = console }) {
   if (!claude || !claude.create) return null;
   const effort = (cfg && cfg.claude && cfg.claude.agentEffort) || 'medium';
+  const deepEffort = (cfg && cfg.claude && cfg.claude.thinkEffort) || 'high';
   const workDays = cfg && cfg.reminder ? cfg.reminder.days : [];
 
   async function balanceFor(type) {
@@ -162,11 +163,26 @@ function createAgent({ store, claude, cfg, now = () => new Date(), log = console
     },
   };
 
+  /* A plain record of each change a tool made, for "What I did". Built from the real results, not written by Claude. */
+  function actionLine(name, input, out) {
+    switch (name) {
+      case 'save_leave': return `Saved ${out.saved} as ${out.status}`;
+      case 'add_reminder': return `Set a reminder: ${out.reminder}`;
+      case 'change_paper': return out.deleted ? `Deleted ${out.deleted}` : `${{ submit: 'Submitted', mark_approved: 'Marked approved', certificate_in: 'Recorded the certificate for' }[input.action] || 'Changed'} ${out.paper}`;
+      case 'submit_all_drafts': return out.submitted.length ? `Submitted ${out.submitted.length} draft(s): ${out.submitted.join('; ')}` : 'Checked drafts: nothing to submit';
+      case 'set_annual_leave': return `Annual leave: ${out.added_each_year} days added each 1 January, ${out.left_now} left now`;
+      case 'change_reminder': return `${{ done: 'Marked done', cancel: 'Cancelled', reschedule: 'Moved' }[input.action] || 'Changed'} reminder: ${out.reminder}`;
+      default: return null; // look-ups are not changes
+    }
+  }
+
   async function runTool(block, ctx) {
     const fn = run[block.name];
     if (!fn) return { type: 'tool_result', tool_use_id: block.id, content: `Unknown tool ${block.name}.`, is_error: true };
     try {
       const out = await fn(block.input || {}, ctx);
+      const line = actionLine(block.name, block.input || {}, out);
+      if (line && ctx.actions) ctx.actions.push(line);
       return { type: 'tool_result', tool_use_id: block.id, content: JSON.stringify(out) };
     } catch (e) {
       return { type: 'tool_result', tool_use_id: block.id, content: `Error: ${e.message}`, is_error: true };
@@ -184,20 +200,28 @@ function createAgent({ store, claude, cfg, now = () => new Date(), log = console
     return lines.join('\n');
   }
 
-  /* Answers one chat message. Throws if Claude cannot be reached, so the caller can fall back. */
-  async function answer(text, { source = 'telegram' } = {}) {
+  /* Answers one chat message: { reply, thinking }. thinking is the summary of Claude's reasoning (empty if none).
+     deep: think harder (/think). Throws if Claude cannot be reached, so the caller can fall back. */
+  async function answer(text, { source = 'telegram', deep = false, explain = false } = {}) {
     const history = (await store.getSetting('chatHistory', [])).slice(-HISTORY_TURNS);
-    const messages = [{ role: 'user', content: `${contextBlock(history, source)}\n\nNew message:\n${String(text).slice(0, 8000)}` }];
-    const ctx = { source };
+    const explainLine = explain
+      ? '\nShow your understanding: yes. Start your final reply with one line that begins exactly with "UNDERSTOOD:" and restates, in their language, everything they asked for, with the exact dates and times you worked out. Then a blank line, then your reply.'
+      : '';
+    const messages = [{ role: 'user', content: `${contextBlock(history, source)}${explainLine}\n\nNew message:\n${String(text).slice(0, 8000)}` }];
+    const ctx = { source, actions: [] };
     let reply = '';
+    const thoughts = [];
     for (let round = 0; round < MAX_ROUNDS; round++) {
       const res = await claude.create({
         max_tokens: 16000,
         system: [{ type: 'text', text: SYSTEM, cache_control: { type: 'ephemeral' } }],
         tools: TOOLS,
-        output_config: { effort },
+        // Claude always thinks before answering; "summarized" returns a readable summary of that thinking.
+        thinking: { type: 'adaptive', display: 'summarized' },
+        output_config: { effort: deep ? deepEffort : effort },
         messages,
       });
+      for (const b of res.content) if (b.type === 'thinking' && b.thinking && b.thinking.trim()) thoughts.push(b.thinking.trim());
       if (res.stop_reason === 'refusal') { reply = 'Sorry, I can’t help with that one. Try asking another way.'; break; }
       messages.push({ role: 'assistant', content: res.content });
       const calls = res.content.filter(b => b.type === 'tool_use');
@@ -213,9 +237,16 @@ function createAgent({ store, claude, cfg, now = () => new Date(), log = console
       break;
     }
     if (!reply) reply = 'I worked on that but could not finish. Please send it again in a shorter form.';
+    // Separate the "UNDERSTOOD:" line from the reply (and drop it if Claude wrote one unasked).
+    let understood = '';
+    const m = /^\s*\**UNDERSTOOD:?\**:?\s*([\s\S]*?)(?:\n\s*\n|$)([\s\S]*)$/i.exec(reply);
+    if (m) {
+      const rest = m[2].trim();
+      if (rest) { understood = m[1].trim(); reply = rest; } else reply = m[1].trim(); // only one paragraph: it is the reply
+    }
     const trimmed = s => (s.length > 600 ? s.slice(0, 597) + '…' : s);
     await store.setSetting('chatHistory', history.concat({ u: trimmed(String(text)), a: trimmed(reply) }).slice(-HISTORY_TURNS));
-    return reply;
+    return { reply, thinking: thoughts.join('\n\n'), understood, actions: ctx.actions };
   }
 
   return { answer, tools: TOOLS, run };

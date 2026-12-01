@@ -75,7 +75,8 @@ ${String(message).slice(0, 2000)}
     const response = await anthropic.beta.messages.create({
       ...base,
       max_tokens: 16000,
-      output_config: { effort: 'medium' },
+      // Lab results matter: think harder than for chat.
+      output_config: { effort: cfg.claude.thinkEffort || 'high' },
       messages: [{ role: 'user', content }],
     });
     return { text: textOf(response), truncated: response.stop_reason === 'max_tokens' };

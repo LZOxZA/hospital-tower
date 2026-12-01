@@ -38,6 +38,8 @@ function loadConfig(env = process.env) {
       model: env.CLAUDE_MODEL || 'claude-opus-5-5',
       // How hard the chat agent thinks: low is quickest, medium is the default, high is most careful.
       agentEffort: ['low', 'medium', 'high'].includes(env.AGENT_EFFORT) ? env.AGENT_EFFORT : 'medium',
+      // /think and lab reports: think harder. high, xhigh or max (max is slowest and costs most).
+      thinkEffort: ['medium', 'high', 'xhigh', 'max'].includes(env.THINK_EFFORT) ? env.THINK_EFFORT : 'high',
       agentOff: env.AGENT === 'off',
     },
     reminder: {
