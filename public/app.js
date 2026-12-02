@@ -113,6 +113,7 @@ async function refresh(){
     Object.assign(S, { loaded:true, records:d.records, reminders:d.reminders || [], profile:d.profile, config:d.config, noteBad:false,
       note: d.config.storage === 'postgres' ? 'Saved in your hospital database.' : 'Saved in a local file on the server (development mode).' });
     $('#btn-signout').hidden = !d.config.auth;
+    const ver = $('#app-version'); if (ver && d.config.version) ver.textContent = ` · version ${d.config.version}`;
   } catch(e){ if (!e.quiet){ S.note = 'Your papers could not be loaded: ' + e.message; S.noteBad = true; } }
   renderAll();
 }
@@ -566,7 +567,8 @@ function renderAll(){
 /* ------------------------------------------------------------------ Boot */
 buildDirectory();
 $('#help-q').addEventListener('change', renderHelp); renderHelp();
-$('#btn-heli').addEventListener('click', () => { selectFloor('all'); if (tower && tower.emergency) tower.emergency(); });
+const heliBtn = $('#btn-heli');
+if (heliBtn) heliBtn.addEventListener('click', () => { selectFloor('all'); if (tower && tower.emergency) tower.emergency(); });
 resetForm(); renderAll(); refresh();
 $('#wa-read').addEventListener('click', readWhatsApp);
 $('#wa-draft').addEventListener('click', () => addParsed('draft'));

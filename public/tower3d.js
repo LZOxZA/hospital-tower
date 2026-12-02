@@ -406,17 +406,16 @@ function build3D(host){
       return { x: a.x + (b.x - a.x) * f, z: a.y + (b.y - a.y) * f, ang: Math.atan2(b.x - a.x, b.y - a.y) };
     }
 
-    const FAR_IN = new THREE.Vector3(-48, 28, 40), HOVER = new THREE.Vector3(PAD.x, 7, PAD.z), FAR_OUT = new THREE.Vector3(55, 32, -45);
+    const FAR_IN = new THREE.Vector3(-13, 14, 17), HOVER = new THREE.Vector3(PAD.x, 7, PAD.z), FAR_OUT = new THREE.Vector3(55, 32, -45);
     const LAND_YAW = Math.PI / 2;
-    const PHASES = { wait: 6, approach: 7, descend: 4, unload: 1.5, carry: routeLen / 1.4, enter: 2, parked: 9, liftoff: 4, depart: 7 };
-    const ORDER = ['wait', 'approach', 'descend', 'unload', 'carry', 'enter', 'parked', 'liftoff', 'depart'];
-    let ph = reduceMotion ? 'still' : 'wait', pt = reduceMotion ? 0 : PHASES.wait - 2, spin = 0, walk = 0;
+    const PHASES = { wait: 4, approach: 5, descend: 3.5, unload: 1.5, carry: routeLen / 1.4, enter: 2, parked: 18, liftoff: 3.5, depart: 6 };
+    const ORDER = ['parked', 'liftoff', 'depart', 'wait', 'approach', 'descend', 'unload', 'carry', 'enter']; // starts parked on the roof
+    let ph = reduceMotion ? 'still' : 'parked', pt = 0, spin = reduceMotion ? 0 : 3, walk = 0;
     const smooth = k => k * k * (3 - 2 * k);
 
     function placeLanded(){ heli.position.copy(PAD); heli.rotation.set(0, LAND_YAW, 0); }
     placeLanded();
-    if (reduceMotion){ banner.visible = true; }
-    else heli.visible = false;
+    if (reduceMotion) banner.visible = true;
 
     function flyBetween(a, b, k){
       heli.position.lerpVectors(a, b, k);
@@ -437,7 +436,7 @@ function build3D(host){
       spin += (targetSpin - spin) * Math.min(1, dt * 1.2);
       rotor.rotation.y += spin * dt; tail.rotation.x += spin * 1.6 * dt;
       disc.visible = spin > 12; disc.material.opacity = 0.05 + spin / 26 * 0.1;
-      banner.visible = ['approach', 'descend', 'unload', 'carry', 'enter'].includes(ph) && Math.sin(t * 5) > -0.6;
+      banner.visible = ['approach', 'descend', 'unload', 'carry', 'enter'].includes(ph);
 
       if (ph === 'approach'){ heli.visible = true; flyBetween(FAR_IN, HOVER, smooth(k)); }
       else if (ph === 'descend'){

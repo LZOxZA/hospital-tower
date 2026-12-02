@@ -44,7 +44,7 @@ function createApp({ cfg, store, whatsapp, telegram = TELEGRAM_OFF, claude, bot,
 
   /* ---------- health ---------- */
   app.get('/healthz', async (req, res) => {
-    try { await store.ping(); res.json({ ok: true }); }
+    try { await store.ping(); res.json({ ok: true, version: appVersion() }); }
     catch (e) { log.error('[health] database check failed:', e.message); res.status(503).json({ ok: false }); }
   });
 
@@ -122,7 +122,7 @@ function createApp({ cfg, store, whatsapp, telegram = TELEGRAM_OFF, claude, bot,
         whatsapp: { configured: whatsapp.configured, owner: whatsapp.ownerMasked, reminderTime: cfg.reminder.time, reminderDays: cfg.reminder.days, reminderTemplate: !!cfg.whatsapp.reminderTemplate },
         telegram: { configured: telegram.configured, ownerSet: telegram.ownerSet, owner: telegram.ownerMasked },
         claudeKey: { source: cfg.claude.keySource || (cfg.claude.enabled ? 'settings file' : null), ending: cfg.claude.keyEnding || null, model: cfg.claude.model },
-        claude: !!claude, agent: !!agent, timeZone: cfg.timeZone, auth: authOn,
+        claude: !!claude, agent: !!agent, timeZone: cfg.timeZone, auth: authOn, version: appVersion(),
       },
     });
   }));
