@@ -7,7 +7,7 @@
 <meta name="description" content="A 3D five-floor hospital with a leave office, manager reminders and a WhatsApp desk.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=IBM+Plex+Sans+Arabic:wght@400;600;700&family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
@@ -228,6 +228,15 @@
           <div><p class="eyebrow">4th floor</p><h2>Manager’s Office</h2><p class="duty">Reminds you to write your permissions and submits your papers</p></div>
           <dl class="counts"><div><dt>People</dt><dd>17</dd></div><div><dt>Workers</dt><dd>10</dd></div></dl>
         </header>
+        <div class="card" id="mstat-card">
+          <div class="cardhead"><h3>Monthly stat</h3><span class="pill on" id="mstat-pill">Lab Stats Agent</span></div>
+          <div class="doc-wrap" id="mstat-wrap">
+            <div class="doc" id="mstat-doc" dir="rtl" lang="ar"><p class="card-sub">Opening the file…</p></div>
+          </div>
+          <div class="actions">
+            <button class="btn" type="button" id="mstat-toggle" aria-expanded="false">عرض الملف كامل · Show all</button>
+          </div>
+        </div>
         <div class="card">
           <div class="cardhead"><h3>Reminders</h3><span class="fine" id="rem-date"></span></div>
           <ul class="rems" id="rems"></ul>

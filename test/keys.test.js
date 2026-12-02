@@ -28,7 +28,8 @@ async function setup({ checkKey }) {
   const call = async (method, url, body) => {
     const res = await fetch(base + url, { method, headers: { 'Content-Type': 'application/json', cookie }, body: body ? JSON.stringify(body) : undefined });
     const sc = res.headers.get('set-cookie'); if (sc) cookie = sc.split(';')[0];
-    return { status: res.status, data: await res.json().catch(() => null) };
+    const txt = await res.text(); let data = txt; try { data = JSON.parse(txt); } catch (e) { /* text */ }
+    return { status: res.status, data };
   };
   await call('POST', '/api/login', { password: 'correct-horse-battery' });
   return { cfg, store, file, call, restarts: () => restarts, close: () => new Promise(r => server.close(r)) };
@@ -83,4 +84,17 @@ test('the key endpoints need the password', async () => {
     assert.equal(res.status, 401);
     assert.equal(restarted, false);
   } finally { await new Promise(r => server.close(r)); }
+});
+
+test('the Monthly stat file is served only after signing in', async () => {
+  const t = await setup({ checkKey: async () => {} });
+  try {
+    const r = await t.call('GET', '/api/docs/monthly-stat');
+    assert.equal(r.status, 200);
+    assert.match(r.data, /^# Lab Stats Agent/);
+    assert.equal((await t.call('GET', '/api/docs/../../etc/passwd')).status, 404);
+    assert.equal((await t.call('GET', '/api/docs/other')).status, 404);
+    await t.call('POST', '/api/logout');
+    assert.equal((await t.call('GET', '/api/docs/monthly-stat')).status, 401);
+  } finally { await t.close(); }
 });

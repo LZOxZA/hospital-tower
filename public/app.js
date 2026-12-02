@@ -34,10 +34,10 @@ const FLOORS = [
     rooms:['RECORDS','LEAVE ARCHIVE','HR','PRINT ROOM'], visitor:'Staff member · paperwork',
     workers:[['Leave officer','office'],['Leave officer','office'],['Permissions desk','office'],['Permissions desk','office'],['HR clerk','office'],['HR clerk','office'],['Records clerk','office'],['Records clerk','office'],['Payroll clerk','office'],['Admin supervisor','suit']] },
   { key:'4', label:'4th floor', name:'Manager’s Office', sign:'4 · MANAGEMENT', color:'#7450BE', ink:'#FFFFFF', people:17,
-    rooms:['MANAGER','MEETING ROOM','SUBMISSIONS','ARCHIVE'], visitor:'Staff member · meeting',
+    rooms:['MANAGER','MEETING ROOM','SUBMISSIONS','MONTHLY STAT'], visitor:'Staff member · meeting',
     workers:[['Department manager','suit'],['Assistant manager','suit'],['Executive secretary','office'],['Executive secretary','office'],['Reminder coordinator','office'],['Reminder coordinator','office'],['Document controller','office'],['Document controller','office'],['Quality officer','office'],['Office assistant','office',1]] },
 ];
-const FLOOR_DESC = ['Visitors, triage and emergency cases','Lab results and microbiology reading','Break-time games for workers','Sick, annual and casual leave, permissions','Reminders and submitting your papers'];
+const FLOOR_DESC = ['Visitors, triage and emergency cases','Lab results and microbiology reading','Break-time games for workers','Sick, annual and casual leave, permissions','Reminders, your papers and monthly lab stats'];
 
 function buildDirectory(){
   const dir = $('#dir');
@@ -349,6 +349,80 @@ $('#wa-copy').addEventListener('click', () => {
   try { navigator.clipboard.writeText(text).then(() => toast('Message copied.'), fallback); } catch(e){ fallback(); }
 });
 
+/* ------------------------------------------------------------------ Monthly stat (a Markdown file) */
+/* Small, safe Markdown renderer: headings, paragraphs, lists (with sub-items), tables, code, links (https only), bold, italic.
+   Everything is set as text, never as HTML. */
+function mdInline(node, text){
+  const re = /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\(https:\/\/[^)\s]+\)|https:\/\/[^\s)<>]+|\*[^*\s][^*]*\*)/g;
+  let last = 0, m;
+  while ((m = re.exec(text))){
+    if (m.index > last) node.append(text.slice(last, m.index));
+    const t = m[0];
+    if (t.startsWith('**')) node.append(mdInline(el('strong'), t.slice(2, -2)));
+    else if (t.startsWith('`')) node.append(el('code', { text: t.slice(1, -1) }));
+    else if (t.startsWith('[')){ const l = /^\[([^\]]+)\]\((https:\/\/[^)\s]+)\)$/.exec(t); node.append(el('a', { href: l[2], target:'_blank', rel:'noopener', text: l[1] })); }
+    else if (t.startsWith('https://')) node.append(el('a', { href: t, target:'_blank', rel:'noopener', text: t }));
+    else node.append(mdInline(el('em'), t.slice(1, -1)));
+    last = m.index + t.length;
+  }
+  if (last < text.length) node.append(text.slice(last));
+  return node;
+}
+function renderMarkdown(md, box){
+  box.replaceChildren();
+  const lines = String(md).replace(/\r/g, '').split('\n');
+  const item = /^([-*]|\d+\.)\s+/, sub = /^\s{2,}([-*]|\d+\.)\s+/;
+  const cells = r => r.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim());
+  let i = 0;
+  while (i < lines.length){
+    const line = lines[i]; let m;
+    if (!line.trim()){ i++; continue; }
+    if (/^```/.test(line)){ const buf = []; i++; while (i < lines.length && !/^```/.test(lines[i])) buf.push(lines[i++]); i++; box.append(el('pre', {}, el('code', { text: buf.join('\n') }))); continue; }
+    if ((m = /^(#{1,3})\s+(.*)$/.exec(line))){ box.append(mdInline(el('h' + (m[1].length + 2)), m[2])); i++; continue; }
+    if (/^\s*(---|\*\*\*)\s*$/.test(line)){ box.append(el('hr')); i++; continue; }
+    if (/^\s*\|/.test(line)){
+      const rows = []; while (i < lines.length && /^\s*\|/.test(lines[i])) rows.push(lines[i++]);
+      let body = rows.slice(1); if (body[0] && /^[\s|:-]+$/.test(body[0])) body = body.slice(1);
+      const head = cells(rows[0]); const table = el('table');
+      if (head.some(Boolean)) table.append(el('thead', {}, el('tr', {}, ...head.map(c => mdInline(el('th'), c)))));
+      table.append(el('tbody', {}, ...body.map(r => el('tr', {}, ...cells(r).map(c => mdInline(el('td'), c))))));
+      box.append(el('div', { class:'doc-table' }, table)); continue;
+    }
+    if (item.test(line)){
+      const list = el(/^\d+\./.test(line) ? 'ol' : 'ul');
+      while (i < lines.length && item.test(lines[i])){
+        const li = mdInline(el('li'), lines[i].replace(item, '')); i++;
+        if (i < lines.length && sub.test(lines[i])){
+          const inner = el(/^\s*\d+\./.test(lines[i]) ? 'ol' : 'ul');
+          while (i < lines.length && sub.test(lines[i])) inner.append(mdInline(el('li'), lines[i++].replace(sub, '')));
+          li.append(inner);
+        }
+        list.append(li);
+      }
+      box.append(list); continue;
+    }
+    const buf = [line]; i++;
+    while (i < lines.length && lines[i].trim() && !/^(#{1,3}\s|```|\s*\||\s*---\s*$)/.test(lines[i]) && !item.test(lines[i])) buf.push(lines[i++]);
+    box.append(mdInline(el('p'), buf.join(' ')));
+  }
+}
+let mstatLoaded = false;
+async function loadMonthlyStat(){
+  if (mstatLoaded) return;
+  try {
+    const res = await fetch('/api/docs/monthly-stat', { credentials:'same-origin' });
+    if (res.status === 401) return; // shown after sign-in
+    if (!res.ok) throw new Error('missing');
+    renderMarkdown(await res.text(), $('#mstat-doc')); mstatLoaded = true;
+  } catch(e){ $('#mstat-doc').replaceChildren(el('p', { class:'card-sub', text:'The Monthly stat file could not be opened.' })); }
+}
+$('#mstat-toggle').addEventListener('click', () => {
+  const w = $('#mstat-wrap'); const open = !w.classList.contains('open');
+  w.classList.toggle('open', open); $('#mstat-toggle').setAttribute('aria-expanded', String(open));
+  $('#mstat-toggle').textContent = open ? 'إخفاء · Show less' : 'عرض الملف كامل · Show all';
+  if (!open) $('#mstat-card').scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block:'start' });
+});
+
 /* ------------------------------------------------------------------ Claude API key */
 function renderAI(){
   const k = S.config && S.config.claudeKey; const on = !!(S.config && S.config.claude);
@@ -482,6 +556,7 @@ function renderAll(){
   renderBalances($('#bal-full'), false); renderBalances($('#bal-mini'), true);
   $('#bal-period').textContent = `${new Date().getFullYear()} · permissions reset monthly`;
   renderRecords(); renderManager(); renderMyReminders(); renderAI();
+  if (S.loaded) loadMonthlyStat();
   $$('[data-syncnote]').forEach(p => { p.textContent = S.note; p.classList.toggle('bad', !!S.noteBad); });
   const claudeOn = !!(S.config && S.config.claude);
   $('#lab-photo-wrap').hidden = !claudeOn;

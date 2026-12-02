@@ -259,7 +259,12 @@ function build3D(host){
       seats.push({ x:-5.65, z:-7.6, a:PI / 2, sit:1 }, { x:-3.85, z:-6.5, a:-PI / 2, sit:1 }, { x:-5.65, z:-5.4, a:PI / 2, sit:1 });
       tv(g, -4.75, -8.75, 1.7, 0, 0.9);
       for (let k = 0; k < 4; k++) B(g, 0.9, 1.4, 0.4, -0.6 + k * 0.95, 0, -8.6, '#d9cdb5'); desk(g, 0.75, -6.6, 1.6, 0.8, PI);
-      for (let k = 0; k < 6; k++) cabinet(g, 4.3 + k * 0.6, -8.5, 0, 1.6);
+      // MONTHLY STAT room: two cabinets and a bar chart of the month's samples on the wall
+      for (let k = 0; k < 2; k++) cabinet(g, 4.1 + k * 0.6, -8.5, 0, 1.6);
+      B(g, 2.6, 1.5, 0.06, 7.6, 0.85, -8.8, '#fbfbf8');
+      [0.45, 0.8, 0.6, 1.05, 0.9, 1.2].forEach((h, k) => B(g, 0.26, h, 0.03, 6.6 + k * 0.4, 0.98, -8.75, ['#2C67CC', '#7450BE', '#2C67CC', '#7450BE', '#2C67CC', '#C93636'][k]));
+      B(g, 2.4, 0.03, 0.04, 7.6, 0.95, -8.74, '#5c666c');
+      desk(g, 7.6, -7.3, 1.6, 0.75, PI); monitor(g, 7.6, 0.77, -7.15, PI); chair(g, 7.6, -6.5, PI);
       return { st, seats };
     },
   ];

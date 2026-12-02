@@ -229,6 +229,15 @@ function createApp({ cfg, store, whatsapp, telegram = TELEGRAM_OFF, claude, bot,
     res.json({ ok: true });
   }));
 
+  /* ---------- documents shown on the page (behind the login) ---------- */
+  const DOCS = { 'monthly-stat': path.join(__dirname, 'docs', 'monthly-stat.md') };
+  api.get('/docs/:name', wrap(async (req, res) => {
+    const file = DOCS[req.params.name];
+    if (!file) return res.status(404).json({ error: 'No such document.' });
+    try { res.type('text/markdown; charset=utf-8').send(await require('fs').promises.readFile(file, 'utf8')); }
+    catch (e) { res.status(404).json({ error: 'The document is missing on the server.' }); }
+  }));
+
   /* ---------- Claude API key from the website ---------- */
   api.put('/claude-key', wrap(async (req, res) => {
     const key = String((req.body && req.body.key) || '').trim();

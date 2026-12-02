@@ -238,3 +238,26 @@ html,body{margin:0}
 .login-card h1{font-size:24px}
 .pill.on{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok);margin-left:0}
 .pill.off{background:color-mix(in srgb,var(--muted) 18%,transparent);color:var(--muted);margin-left:0}
+
+/* Monthly stat: a Markdown document shown on the 4th floor */
+.doc-wrap{position:relative;max-height:520px;overflow:hidden}
+.doc-wrap.open{max-height:none}
+.doc-wrap:not(.open)::after{content:"";position:absolute;left:0;right:0;bottom:0;height:90px;background:linear-gradient(to bottom,transparent,var(--surface));pointer-events:none}
+.doc{font-size:15px;line-height:1.75;overflow-wrap:anywhere}
+.doc[lang="ar"]{font-family:"IBM Plex Sans Arabic","Segoe UI","Noto Sans Arabic",Tahoma,sans-serif}
+.doc h3{font:700 22px/1.3 inherit;font-family:inherit;margin:0 0 8px;color:var(--ink)}
+.doc h4{font-weight:700;font-size:18px;margin:18px 0 6px;color:var(--f4)}
+.doc h5{font-weight:700;font-size:16px;margin:14px 0 4px}
+.doc p{margin:6px 0}
+.doc ul,.doc ol{margin:6px 0;padding-inline-start:22px}
+.doc li{margin:2px 0}
+.doc hr{border:0;border-top:1px solid var(--line);margin:16px 0}
+.doc code{font-family:var(--font-mono);font-size:13px;background:var(--surface-2);border:1px solid var(--line);border-radius:5px;padding:1px 5px;direction:ltr;unicode-bidi:isolate}
+.doc pre{background:var(--surface-2);border:1px solid var(--line);border-radius:8px;padding:10px 12px;overflow-x:auto;margin:8px 0}
+.doc pre code{border:0;background:none;padding:0;font-size:13.5px;direction:rtl}
+.doc a{color:var(--accent);font-weight:600}
+.doc-table{overflow-x:auto;margin:8px 0;border:1px solid var(--line);border-radius:8px}
+.doc table{border-collapse:collapse;width:100%;font-size:14px}
+.doc th,.doc td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:start;vertical-align:top}
+.doc th{background:var(--surface-2);font-weight:700}
+.doc tr:last-child td{border-bottom:0}
