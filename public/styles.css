@@ -59,6 +59,9 @@ button,input,select,textarea{font:inherit;color:inherit}
 .stage-tools{position:absolute;top:12px;right:12px;display:flex;gap:6px}
 .chipbtn{border:1px solid var(--line);background:color-mix(in srgb,var(--surface) 90%,transparent);border-radius:8px;padding:6px 10px;font:600 13px/1 var(--font-sign);letter-spacing:.08em;text-transform:uppercase;cursor:pointer}
 .chipbtn:hover{border-color:var(--accent)}
+.chipbtn.emergency{background:var(--crit);border-color:var(--crit);color:#fff}
+.chipbtn.emergency:hover{filter:brightness(1.1)}
+@media (max-width:600px){.stage-tools{flex-wrap:wrap;justify-content:flex-end;max-width:62%}}
 .stage-hint{position:absolute;left:12px;bottom:12px;right:12px;font-size:12px;color:var(--muted);pointer-events:none;display:flex;gap:6px 14px;flex-wrap:wrap}
 .stage-hint span{background:color-mix(in srgb,var(--surface) 82%,transparent);padding:3px 8px;border-radius:6px}
 .tip{position:absolute;z-index:3;transform:translate(-50%,calc(-100% - 12px));background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:9px;padding:8px 11px;box-shadow:0 6px 20px rgba(0,0,0,.15);pointer-events:none;min-width:150px;max-width:240px}

@@ -352,6 +352,127 @@ function build3D(host){
     B(g, 3.35, 2.2, 5.9, 11.27, 0, -6.0, '#c9d2d0'); B(g, 2.0, 1.2, 1.4, 9.0, 0, 5.5, '#9aa5a8'); B(g, 2.0, 1.2, 1.4, 9.0, 0, 7.4, '#9aa5a8');
     floors.push({ g, base: 5 * FH, off: 0, target: 0 });
   })();
+  /* ---------------------------------------------------------------- air ambulance on the roof
+     Loop: flies in, lands on the helipad, the crew rushes a patient on a stretcher to the roof lift,
+     rotors slow, it lifts off and leaves, then the next emergency comes in. */
+  const air = (function airAmbulance(){
+    const roofG = floors[5].g;
+    const PAD = new THREE.Vector3(-2.5, 0.06, 0.8);
+    const white = '#f6f6f2', red = '#d62f2f', dark = '#26313b';
+    const heli = new THREE.Group(); roofG.add(heli);
+    Sp(heli, 2.0, 1.75, 4.1, 0, 1.45, 0.3, white);                        // cabin
+    Sp(heli, 1.72, 1.2, 1.7, 0, 1.6, 1.95, '#6fa6cf');                     // cockpit glass
+    B(heli, 2.04, 0.26, 3.0, 0, 1.0, 0.15, red);                           // red band
+    B(heli, 0.38, 0.38, 3.7, 0, 1.45, -3.25, white);                       // tail boom
+    B(heli, 0.4, 0.1, 3.7, 0, 1.56, -3.25, red);
+    B(heli, 0.1, 1.25, 0.85, 0, 1.55, -4.95, red);                         // fin
+    B(heli, 1.5, 0.06, 0.42, 0, 1.75, -4.45, white);                       // stabiliser
+    [-0.85, 0.85].forEach(x => { B(heli, 0.12, 0.1, 3.7, x, 0, 0.25, dark); B(heli, 0.08, 0.62, 0.08, x * 0.88, 0.08, -0.6, dark); B(heli, 0.08, 0.62, 0.08, x * 0.88, 0.08, 1.1, dark);
+      B(heli, 0.02, 0.62, 0.2, x * 1.18, 1.25, 0.1, red); B(heli, 0.02, 0.2, 0.62, x * 1.18, 1.46, 0.1, red); }); // red crosses on both sides
+    Cy(heli, 0.12, 0.5, 0, 2.25, 0.25, dark);
+    const rotor = new THREE.Group(); rotor.position.set(0, 2.8, 0.25); heli.add(rotor);
+    B(rotor, 7.8, 0.04, 0.3, 0, 0, 0, dark); B(rotor, 0.3, 0.04, 7.8, 0, 0, 0, dark); Cy(rotor, 0.24, 0.14, 0, -0.04, 0, '#56626c');
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(3.9, 3.9, 0.02, 40), new THREE.MeshBasicMaterial({ color: '#2a3440', transparent: true, opacity: 0.13, depthWrite: false }));
+    disc.position.set(0, 2.8, 0.25); heli.add(disc);
+    const tail = new THREE.Group(); tail.position.set(0.18, 2.05, -5.0); heli.add(tail);
+    B(tail, 0.03, 1.15, 0.12, 0, -0.575, 0, dark); B(tail, 0.03, 0.12, 1.15, 0, -0.06, 0, dark);
+    const beaconTop = B(heli, 0.2, 0.12, 0.2, 0, 2.28, -0.95, '#ff2a2a', { emissive: '#ff0000' }); beaconTop.material = beaconTop.material.clone();
+    const beaconTail = B(heli, 0.14, 0.14, 0.14, 0, 2.15, -5.3, '#ffffff', { emissive: '#ffffff' }); beaconTail.material = beaconTail.material.clone();
+
+    // the roof lift that takes the patient down to the Emergency department
+    const doorL = B(roofG, 1.05, 2.0, 0.05, 10.68, 0, -3.02, '#97a7a8'), doorR = B(roofG, 1.05, 2.0, 0.05, 11.76, 0, -3.02, '#97a7a8');
+    label(roofG, 'LIFT → EMERGENCY', 11.22, 2.55, -2.9, { bg: '#C93636', fg: '#ffffff', size: 28, scale: 0.01 });
+
+    // crew with the patient on a stretcher
+    const team = new THREE.Group(); team.visible = false; roofG.add(team);
+    B(team, 0.62, 0.07, 1.95, 0, 0.75, 0, '#cfd6d9'); B(team, 0.56, 0.1, 1.85, 0, 0.82, 0, '#e6f0f7'); B(team, 0.5, 0.06, 1.7, 0, 0.15, 0, C.metal);
+    B(team, 0.05, 0.6, 0.05, 0, 0.18, -0.8, C.metal); B(team, 0.05, 0.6, 0.05, 0, 0.18, 0.8, C.metal);
+    B(team, 0.44, 0.22, 1.25, 0, 0.9, -0.15, '#8fb9e6'); Sp(team, 0.3, 0.3, 0.3, 0, 1.06, 0.72, '#e3b08b');           // patient under a blanket
+    Cy(team, 0.02, 1.45, 0.4, 0.75, 0.75, C.metal); B(team, 0.15, 0.22, 0.05, 0.4, 1.95, 0.75, '#e8f4ff');          // drip
+    const crew = [[0, 1.4, '#c62828', '#2b2b33'], [0, -1.4, '#c62828', '#2b2b33'], [0.85, 0.15, '#f3f5f5', '#34495e']].map(([x, z, top, legs]) => {
+      const p = makePerson(top, legs, pick(SKIN), pick(HAIR), '#C93636'); p.g.position.set(x, 0, z); team.add(p.g); return p;
+    });
+
+    const banner = sprite('EMERGENCY · AIR AMBULANCE', { bg: '#C93636', fg: '#ffffff', size: 46, scale: 0.016 });
+    banner.position.set(PAD.x - 6, 13.5, PAD.z); banner.visible = false; roofG.add(banner);
+
+    // the stretcher's route from the helicopter's side to the lift door
+    const route = [[-1.2, 3.6], [4.5, 3.6], [11.22, -0.4], [11.22, -2.5]].map(([x, z]) => new THREE.Vector2(x, z));
+    const legs = route.slice(1).map((p, k) => p.distanceTo(route[k]));
+    const routeLen = legs.reduce((a, b) => a + b, 0);
+    function along(s){
+      let k = 0; while (k < legs.length - 1 && s > legs[k]){ s -= legs[k]; k++; }
+      const a = route[k], b = route[k + 1], f = Math.min(1, s / legs[k]);
+      return { x: a.x + (b.x - a.x) * f, z: a.y + (b.y - a.y) * f, ang: Math.atan2(b.x - a.x, b.y - a.y) };
+    }
+
+    const FAR_IN = new THREE.Vector3(-48, 28, 40), HOVER = new THREE.Vector3(PAD.x, 7, PAD.z), FAR_OUT = new THREE.Vector3(55, 32, -45);
+    const LAND_YAW = Math.PI / 2;
+    const PHASES = { wait: 6, approach: 7, descend: 4, unload: 1.5, carry: routeLen / 1.4, enter: 2, parked: 9, liftoff: 4, depart: 7 };
+    const ORDER = ['wait', 'approach', 'descend', 'unload', 'carry', 'enter', 'parked', 'liftoff', 'depart'];
+    let ph = reduceMotion ? 'still' : 'wait', pt = reduceMotion ? 0 : PHASES.wait - 2, spin = 0, walk = 0;
+    const smooth = k => k * k * (3 - 2 * k);
+
+    function placeLanded(){ heli.position.copy(PAD); heli.rotation.set(0, LAND_YAW, 0); }
+    placeLanded();
+    if (reduceMotion){ banner.visible = true; }
+    else heli.visible = false;
+
+    function flyBetween(a, b, k){
+      heli.position.lerpVectors(a, b, k);
+      const d = new THREE.Vector3().subVectors(b, a);
+      heli.rotation.set(0.12 * (1 - k), Math.atan2(d.x, d.z), 0);
+    }
+
+    function update(dt, t){
+      // lights blink in every phase
+      const blink = Math.sin(t * 9) > 0.2;
+      beaconTop.material.emissive.set(blink ? '#ff1a1a' : '#300000');
+      beaconTail.material.emissive.set(Math.sin(t * 13) > 0.85 ? '#ffffff' : '#222222');
+      if (ph === 'still') return;
+      pt += dt;
+      const k = Math.min(1, pt / PHASES[ph]);
+      const flying = ['approach', 'descend', 'liftoff', 'depart'].includes(ph);
+      const targetSpin = flying || ph === 'unload' || ph === 'carry' ? 26 : ph === 'enter' ? 18 : ph === 'parked' ? 3 : 0;
+      spin += (targetSpin - spin) * Math.min(1, dt * 1.2);
+      rotor.rotation.y += spin * dt; tail.rotation.x += spin * 1.6 * dt;
+      disc.visible = spin > 12; disc.material.opacity = 0.05 + spin / 26 * 0.1;
+      banner.visible = ['approach', 'descend', 'unload', 'carry', 'enter'].includes(ph) && Math.sin(t * 5) > -0.6;
+
+      if (ph === 'approach'){ heli.visible = true; flyBetween(FAR_IN, HOVER, smooth(k)); }
+      else if (ph === 'descend'){
+        heli.position.set(PAD.x, PAD.y + (HOVER.y - PAD.y) * (1 - smooth(k)), PAD.z);
+        const from = Math.atan2(HOVER.x - FAR_IN.x, HOVER.z - FAR_IN.z);
+        heli.rotation.set(0, from + (LAND_YAW - from) * smooth(k), 0);
+      }
+      else if (ph === 'unload'){ placeLanded(); team.visible = true; const s = along(0); team.position.set(s.x, 0, s.z); team.rotation.y = s.ang; }
+      else if (ph === 'carry'){
+        const s = along(Math.min(routeLen, pt * 1.4)); team.position.set(s.x, 0, s.z);
+        let d = s.ang - team.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d)); team.rotation.y += d * Math.min(1, dt * 6);
+        walk += dt * 8;
+        crew.forEach((c, n) => { const sw = Math.sin(walk + n) * 0.55; c.legL.rotation.x = sw; c.legR.rotation.x = -sw; c.armL.rotation.x = n < 2 ? -0.9 : -sw * 0.8; c.armR.rotation.x = n < 2 ? -0.9 : sw * 0.8; });
+        const open = Math.min(1, Math.max(0, (pt * 1.4 - (routeLen - 4)) / 3));
+        doorL.position.x = 10.68 - 0.9 * open; doorR.position.x = 11.76 + 0.9 * open;
+      }
+      else if (ph === 'enter'){
+        team.position.z = -2.5 - 1.4 * k;                      // into the lift
+        if (k >= 1) team.visible = false;
+        crew.forEach(c => { c.legL.rotation.x *= 0.9; c.legR.rotation.x *= 0.9; });
+      }
+      else if (ph === 'parked'){ placeLanded(); const close = Math.min(1, pt / 2); doorL.position.x = 10.68 - 0.9 * (1 - close); doorR.position.x = 11.76 + 0.9 * (1 - close); }
+      else if (ph === 'liftoff'){ heli.position.set(PAD.x, PAD.y + (HOVER.y - PAD.y) * smooth(k), PAD.z); heli.rotation.set(0, LAND_YAW, 0); }
+      else if (ph === 'depart'){ flyBetween(new THREE.Vector3(PAD.x, HOVER.y, PAD.z), FAR_OUT, smooth(k)); heli.rotation.y = LAND_YAW + (Math.atan2(FAR_OUT.x - PAD.x, FAR_OUT.z - PAD.z) - LAND_YAW) * Math.min(1, k * 3); if (k >= 1) heli.visible = false; }
+
+      if (pt >= PHASES[ph]){ pt = 0; ph = ORDER[(ORDER.indexOf(ph) + 1) % ORDER.length]; }
+    }
+
+    /* Start a new emergency now (the Emergency button). */
+    function start(){
+      if (reduceMotion){ ph = 'still'; placeLanded(); heli.visible = true; banner.visible = true; return; }
+      ph = 'approach'; pt = 0; team.visible = false; heli.visible = true; doorL.position.x = 10.68; doorR.position.x = 11.76;
+    }
+    return { update, start };
+  })();
   // ground, road, ambulance bay
   const groundMat = new THREE.MeshLambertMaterial({ color:'#c9d7d4' });
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(220, 220), groundMat); ground.rotation.x = -PI / 2; ground.position.y = -0.3; scene.add(ground);
@@ -475,6 +596,7 @@ function build3D(host){
       if (fl.target > 0 && Math.abs(fl.off - fl.target) < 0.05) fl.g.visible = false;
     }
     if (!paused) for (const p of people) if (floors[p.floor].g.visible) updatePerson(p, dt, t);
+    if (!paused && floors[5].g.visible) air.update(dt, t);
     const blink = Math.sin(t * 7) > 0; lightA.material.emissive.set(blink ? '#ff1010' : '#330000'); lightB.material.emissive.set(blink ? '#000a33' : '#1050ff');
     if (hoverReq){ const h = pickAt(hoverReq.x, hoverReq.y); cvs.classList.toggle('hovering', !!h); hoverReq = null; }
     controls.update();
@@ -490,7 +612,15 @@ function build3D(host){
     renderer.render(scene, camera);
   }
   requestAnimationFrame(frame);
-  return { focus, count: people.length };
+  /* Emergency button: show the whole building, look at the roof, and bring the air ambulance in. */
+  function emergency(){
+    focus(-1);
+    const t = new THREE.Vector3(-1, 5 * FH + 1.5, 0); const d = camera.aspect < 0.95 ? 52 : 36;
+    goTo({ t, p: new THREE.Vector3(0.55, 0.55, 0.75).normalize().multiplyScalar(d).add(t) });
+    if (paused){ paused = false; pb.setAttribute('aria-pressed', 'false'); pb.textContent = 'Pause people'; }
+    air.start();
+  }
+  return { focus, emergency, air, count: people.length };
 }
 window.buildTower = function(host, floors, rm){ FLOORS = floors; reduceMotion = !!rm; return build3D(host); };
 })();

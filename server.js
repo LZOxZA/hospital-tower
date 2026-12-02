@@ -269,7 +269,8 @@ function createApp({ cfg, store, whatsapp, telegram = TELEGRAM_OFF, claude, bot,
 
   app.use('/api', api);
   app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));
-  app.use(express.static(path.join(__dirname, 'public'), { index: 'index.html', maxAge: cfg.production ? '1h' : 0 }));
+  // No long caching: after an update the browser checks each file again (a quick 304 when unchanged), so new versions show at once.
+  app.use(express.static(path.join(__dirname, 'public'), { index: 'index.html', maxAge: 0, setHeaders: res => res.set('Cache-Control', 'no-cache') }));
   app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
     if (err.type === 'entity.too.large') return res.status(413).json({ error: 'That is too large to send.' });
     if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'The request was not valid JSON.' });

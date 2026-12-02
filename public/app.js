@@ -566,6 +566,7 @@ function renderAll(){
 /* ------------------------------------------------------------------ Boot */
 buildDirectory();
 $('#help-q').addEventListener('change', renderHelp); renderHelp();
+$('#btn-heli').addEventListener('click', () => { selectFloor('all'); if (tower && tower.emergency) tower.emergency(); });
 resetForm(); renderAll(); refresh();
 $('#wa-read').addEventListener('click', readWhatsApp);
 $('#wa-draft').addEventListener('click', () => addParsed('draft'));
